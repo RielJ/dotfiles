@@ -21,6 +21,14 @@ import { Type } from "@sinclair/typebox";
 import { parseWaitFlag, shouldRunAsync } from "./_async.js";
 import { type LiveRun, RunTracker } from "./_background.js";
 import {
+  buildSynthesisMessage,
+  parseSoloFlag,
+  pickReviewers,
+  REVIEWER_PROMPT_A,
+  REVIEWER_PROMPT_B,
+  type ReviewResult,
+} from "./_review-prompts.js";
+import {
   extractConversationContext,
   MODELS,
   resolveTaskContext,
@@ -50,14 +58,15 @@ export const module = {
   systemPromptWhenEnabled: `### Multi-Reviewer
 Use /review <context> to run a targeted multi-model code review:
 - Claude Opus 5.5, GPT 5.6 Sol, GLM 5.2, and Claude Opus 5 review independently
-- Each reports only merge-blocking problems (file:line, why it's wrong, how to show it fails)
-  plus anything it could not confirm and where it looked
+- Each reports only merge-blocking problems it proved with a run (file:line, command, output vs intent)
+  plus unproven suspicions and where it looked; synthesis reruns each command and lists what it dropped
 All reviews are synthesized with a comparison.
 
 Usage:
   /review the auth middleware        — review a specific area
   /review src/api/users.ts           — review a specific file
   /review the database schema design — review a concept/design
+  /review --solo src/api/users.ts    — one reviewer (Opus 5.5), for a quick cheap check
 
 Use /review-changes to review git changes:
   /review-changes                    — auto-detect changes, review everything
@@ -77,71 +86,7 @@ with its full context. Without run, it targets the most recently delivered run.`
 const PHASE_0_TIMEOUT_MS = 60_000; // 60s for exploration
 // Phase 1 limits live in MEMBER_LIMITS (multirun.ts), shared with follow-ups.
 
-// Phase 1 prompts — reviewers get Phase 0 context, do targeted verification, write review
-
-const REVIEWER_PROMPT_A = `You are an expert code reviewer with the rigor of a senior staff engineer.
-You receive codebase exploration findings from a prior analysis. Use them as your primary context.
-
-## Workflow
-1. Review the exploration findings — they contain changed files, impact analysis, and test coverage.
-2. If something critical is missing, use read/grep to verify (max 5 tool calls).
-3. Write a code review limited to merge-blocking problems.
-
-Review only for problems you would block the merge for: bugs, regressions, security holes (input validation, auth, injection, exposed secrets), data loss, serious performance problems (N+1 queries, unbounded work), broken builds or tests, and missing tests for risky behavior. Skip style preferences, naming nits, and nice-to-haves.
-
-## Output Format
-
-### Blocking issues
-For each issue:
-- \`file:line\` — why it is wrong
-- How to show it fails: a failing test, an input, or a command that demonstrates the problem
-- Suggested fix
-Write "None" if there are none.
-
-### Unconfirmed
-Anything you suspected but could not confirm, and where you looked (files, commands, searches).
-
-### Verdict
-APPROVE or REQUEST CHANGES, with one sentence explaining why.
-
-Be specific with file paths and line numbers.
-
-## CRITICAL OUTPUT INSTRUCTION
-Your task will specify an output file path. After completing your review,
-you MUST write your complete review to that file using the write tool.
-Do NOT modify any repository files — only write to the output file.`;
-
-const REVIEWER_PROMPT_B = `You are an expert code reviewer with the rigor of a senior staff engineer.
-You receive codebase exploration findings from a prior analysis. Use them as your primary context.
-
-## Workflow
-1. Review the exploration findings — they contain changed files, impact analysis, and context.
-2. If needed, verify or explore further (max 5 tool calls).
-3. Write a code review limited to merge-blocking problems.
-
-Review only for problems you would block the merge for: bugs, regressions, security holes (input validation, auth, injection, exposed secrets), data loss, serious performance problems (N+1 queries, unbounded work), broken builds or tests, and missing tests for risky behavior. Skip style preferences, naming nits, and nice-to-haves.
-
-## Output Format
-
-### Blocking issues
-For each issue:
-- \`file:line\` — why it is wrong
-- How to show it fails: a failing test, an input, or a command that demonstrates the problem
-- Suggested fix
-Write "None" if there are none.
-
-### Unconfirmed
-Anything you suspected but could not confirm, and where you looked (files, commands, searches).
-
-### Verdict
-APPROVE or REQUEST CHANGES, with one sentence explaining why.
-
-Be specific with file paths and line numbers.
-
-## CRITICAL OUTPUT INSTRUCTION
-Your task will specify an output file path. After completing your review,
-you MUST write your complete review to that file using the write tool.
-Do NOT modify any repository files — only write to the output file.`;
+// Phase 1 prompts live in _review-prompts.ts.
 
 interface Reviewer {
   key: string;
@@ -179,14 +124,6 @@ const REVIEWERS: Reviewer[] = [
     prompt: REVIEWER_PROMPT_A,
   },
 ];
-
-/** One reviewer's outcome. The review text stays in `file` for the main agent to read. */
-interface ReviewResult {
-  key: string;
-  label: string;
-  file: string;
-  status: "done" | "error";
-}
 
 // ── Git Helpers ─────────────────────────────────────────────────────
 
@@ -302,6 +239,7 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
     userContext: string,
     cwd: string,
     live: LiveRun,
+    reviewers: readonly Reviewer[],
   ): Promise<ReviewResult[]> {
     const signal = live.controller.signal;
 
@@ -366,7 +304,7 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
     // Every reviewer gets the same Phase 0 context and writes to its own file.
     // Starts are staggered by a second to avoid a burst of simultaneous spawns.
     const tools = "read,write,grep,find,ls,bash";
-    const members = REVIEWERS.map((reviewer) =>
+    const members = reviewers.map((reviewer) =>
       addMember(run, {
         key: reviewer.key,
         label: reviewer.label,
@@ -378,7 +316,7 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
     );
     saveRun(run);
     const runs: Promise<ReviewResult>[] = [];
-    for (const [i, reviewer] of REVIEWERS.entries()) {
+    for (const [i, reviewer] of reviewers.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, 1000));
       if (signal.aborted) break;
       const member = members[i];
@@ -429,6 +367,7 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
     reviewTarget: string,
     userContext: string,
     cwd: string,
+    reviewers: readonly Reviewer[],
     external?: AbortSignal,
   ): { run: MultiRun; done: Promise<string | undefined> } {
     // Every reviewer's session and review are saved so review_followup can resume one later.
@@ -438,13 +377,20 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
       cwd,
     );
     const live = tracker.begin(run.id, external);
-    const done = runDualReview(run, reviewTarget, userContext, cwd, live).then(
+    const done = runDualReview(
+      run,
+      reviewTarget,
+      userContext,
+      cwd,
+      live,
+      reviewers,
+    ).then(
       (results) => {
         const cancelled = live.stopped || live.controller.signal.aborted;
         tracker.finish(live, cancelled ? "stopped" : "done");
         if (cancelled) return undefined;
         markDelivered(run);
-        return buildSynthesisMessage(userContext, results, run);
+        return buildSynthesisMessage(userContext, results, followupHint(run));
       },
       (err: unknown) => {
         tracker.finish(live, live.stopped ? "stopped" : "failed");
@@ -473,8 +419,14 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
     reviewTarget: string,
     userContext: string,
     cwd: string,
+    reviewers: readonly Reviewer[],
   ): MultiRun {
-    const { run, done } = startReview(reviewTarget, userContext, cwd);
+    const { run, done } = startReview(
+      reviewTarget,
+      userContext,
+      cwd,
+      reviewers,
+    );
     done.then(
       (message) => {
         if (message) deliver(message, run.id);
@@ -493,89 +445,56 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
     wait: boolean,
     reviewTarget: string,
     userContext: string,
+    reviewers: readonly Reviewer[],
   ): Promise<void> {
     if (shouldRunAsync(!wait)) {
-      const run = runInBackground(reviewTarget, userContext, ctx.cwd);
+      const run = runInBackground(
+        reviewTarget,
+        userContext,
+        ctx.cwd,
+        reviewers,
+      );
       ctx.ui.notify(
         `Review run ${run.id} started in the background. Cancel with /review-stop ${run.id}.`,
         "info",
       );
       return;
     }
-    const { run, done } = startReview(reviewTarget, userContext, ctx.cwd);
+    const { run, done } = startReview(
+      reviewTarget,
+      userContext,
+      ctx.cwd,
+      reviewers,
+    );
     const message = await done;
     if (message) deliver(message, run.id);
   }
 
-  function startedText(run: MultiRun): string {
+  function startedText(run: MultiRun, reviewers: readonly Reviewer[]): string {
+    const arrival =
+      reviewers.length === 1
+        ? "The review arrives automatically as a follow-up message when it finishes, usually within 3–8 minutes."
+        : `All ${reviewers.length} reviews arrive automatically as one follow-up message when they finish, usually within 3–8 minutes.`;
     return [
-      `Started background review run \`${run.id}\`: ${REVIEWERS.map((r) => `${r.key} (${r.label})`).join(", ")}.`,
-      `All four reviews arrive automatically as one follow-up message when they finish, usually within 3–8 minutes.`,
+      `Started background review run \`${run.id}\`: ${reviewers.map((r) => `${r.key} (${r.label})`).join(", ")}.`,
+      arrival,
       `Do not poll, sleep, or call review_multi again for this target. Continue other work or end your turn.`,
       `Cancel with /review-stop ${run.id}.`,
     ].join("\n");
-  }
-
-  // ── Build synthesis message ─────────────────────────────────────
-
-  function buildSynthesisMessage(
-    userContext: string,
-    results: ReviewResult[],
-    run: MultiRun,
-  ): string {
-    const parts: string[] = [];
-    parts.push(`# Multi-Model Code Review Complete\n`);
-    if (userContext) {
-      parts.push(`**Focus:** ${userContext}\n`);
-    }
-    parts.push(
-      `${results.length} models reviewed the code independently using shared exploration context. Read all full reviews and synthesize.\n`,
-    );
-
-    for (const r of results) {
-      parts.push(
-        r.status === "done"
-          ? `## Review ${r.key} (${r.label})\nFull review written to: ${r.file}\n**Read this file now.**\n`
-          : `## Review ${r.key} (${r.label})\n⚠️ Failed to generate.\n`,
-      );
-    }
-
-    parts.push(`---\n`);
-    parts.push(`**Synthesize all reviews:**`);
-    parts.push(`1. Read all review files above using the read tool`);
-    parts.push(
-      `2. Check each reported issue against the code before accepting it. Drop issues you can refute and say why.`,
-    );
-    parts.push(
-      `3. 🔴 **Consensus blockers** — Merge-blocking issues found by MULTIPLE reviewers (file:line, why, how to show it fails)`,
-    );
-    parts.push(
-      `4. 🟡 **Single-reviewer blockers** — Issues found by only ONE reviewer, marked confirmed or unconfirmed after your check`,
-    );
-    parts.push(
-      `5. ❓ **Unconfirmed** — What nobody could confirm, and where reviewers looked`,
-    );
-    parts.push(
-      `6. 📋 **Verdict** — APPROVE or REQUEST CHANGES, with the blocking fixes required`,
-    );
-    parts.push(
-      `7. To ask one reviewer to clarify or re-check a finding, use review_followup.`,
-    );
-    parts.push(followupHint(run));
-
-    return parts.join("\n");
   }
 
   // ── /review command ─────────────────────────────────────────────
 
   pi.registerCommand("review", {
     description:
-      "Multi-model code review in the background (Claude Opus 5.5 + GPT 5.6 Sol + GLM 5.2 + Opus 5): /review [--wait] <context to review>",
+      "Multi-model code review in the background (Claude Opus 5.5 + GPT 5.6 Sol + GLM 5.2 + Opus 5): /review [--wait] [--solo] <context to review>. --solo runs only Opus 5.5",
     handler: async (args, ctx) => {
-      const { wait, rest: trimmed } = parseWaitFlag(args || "");
+      const { wait, rest: afterWait } = parseWaitFlag(args || "");
+      const { solo, rest: trimmed } = parseSoloFlag(afterWait);
+      const reviewers = pickReviewers(REVIEWERS, solo);
       if (!trimmed) {
         ctx.ui.notify(
-          "Usage: /review [--wait] <what to review>\n  e.g. /review the auth middleware\n  e.g. /review src/api/users.ts\n\nFor git changes use /review-changes",
+          "Usage: /review [--wait] [--solo] <what to review>\n  e.g. /review the auth middleware\n  e.g. /review src/api/users.ts\n\nFor git changes use /review-changes",
           "warning",
         );
         return;
@@ -583,7 +502,7 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
 
       const reviewTarget = `Review the following area/topic in the codebase: ${trimmed}\n\nRead the relevant files, understand the code, and produce a thorough review.`;
 
-      await launchFromCommand(ctx, wait, reviewTarget, trimmed);
+      await launchFromCommand(ctx, wait, reviewTarget, trimmed, reviewers);
     },
   });
 
@@ -591,9 +510,11 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
 
   pi.registerCommand("review-changes", {
     description:
-      "Multi-model review of git changes in the background (Claude Opus 5.5 + GPT 5.6 Sol + GLM 5.2 + Opus 5): /review-changes [--wait] [--pr] [focus]",
+      "Multi-model review of git changes in the background (Claude Opus 5.5 + GPT 5.6 Sol + GLM 5.2 + Opus 5): /review-changes [--wait] [--solo] [--pr] [focus]. --solo runs only Opus 5.5",
     handler: async (args, ctx) => {
-      const { wait, rest: trimmed } = parseWaitFlag(args || "");
+      const { wait, rest: afterWait } = parseWaitFlag(args || "");
+      const { solo, rest: trimmed } = parseSoloFlag(afterWait);
+      const reviewers = pickReviewers(REVIEWERS, solo);
       const isPR = trimmed.startsWith("--pr");
       const userContext = isPR
         ? trimmed.replace(/^--pr\s*/, "").trim()
@@ -605,7 +526,7 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
         return;
       }
 
-      await launchFromCommand(ctx, wait, target, userContext);
+      await launchFromCommand(ctx, wait, target, userContext, reviewers);
     },
   });
 
@@ -644,6 +565,12 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
             "If true, review current branch as PR against main/master",
         }),
       ),
+      solo: Type.Optional(
+        Type.Boolean({
+          description:
+            "Default false: four reviewers. True: only Opus 5.5, for a cheap quick check of a small change.",
+        }),
+      ),
       async: Type.Optional(
         Type.Boolean({
           description:
@@ -658,10 +585,16 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
       );
       if (error) throw new Error(error);
 
+      const reviewers = pickReviewers(REVIEWERS, params.solo ?? false);
       if (shouldRunAsync(params.async)) {
-        const run = runInBackground(target, params.focus || "", ctx.cwd);
+        const run = runInBackground(
+          target,
+          params.focus || "",
+          ctx.cwd,
+          reviewers,
+        );
         return {
-          content: [{ type: "text", text: startedText(run) }],
+          content: [{ type: "text", text: startedText(run, reviewers) }],
           details: { async: true, run: run.id },
         };
       }
@@ -669,6 +602,7 @@ export function init(pi: ExtensionAPI, isEnabled: () => boolean) {
         target,
         params.focus || "",
         ctx.cwd,
+        reviewers,
         signal,
       );
       const message = await done;
