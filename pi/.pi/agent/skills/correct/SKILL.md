@@ -25,6 +25,14 @@ First, read recent commits (`git log -p`), reverts, review comments, `AGENTS.md`
 
 `principles` (`references/encode-lessons-in-structure.md`) explains why a mechanism beats an instruction.
 
+Three habits that keep a class from coming back:
+
+- **Lint rule first.** For a new bad pattern, add the lint, type, or check before you clean up old instances. Cleanup without the check lets the pattern spread again while you work.
+- **Workaround comments are a smell.** A comment that justifies a hack, or explains why the real fix wasn't made, is precedent the next agent copies. Fix the cause or record it as a follow-up, then delete the comment.
+- **Pristine-codebase check.** Before you finish, ask: would I be happy if an agent copied this code everywhere? Agents extend the patterns they find, so fix it now if not.
+
+Import aliases are a common class. In a project with an `@/` alias, enforce it with oxlint `no-restricted-imports` on `../../*`, with a message that names the alias to use.
+
 ## Fix and prove
 
 Fix the most frequent classes now, one self-contained change each. Prove each new check fails on a real past mistake: reintroduce the mistake, run the check, paste the failure, then revert the reintroduction. Run the same command locally and in CI. Exceptions go on the offending line with a reason, an expiry date, and a human's approval.
