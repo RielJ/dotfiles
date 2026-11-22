@@ -35,6 +35,7 @@
 <important if="a subagent, worktree agent, or plan builder has reported back">
 - Check its evidence (diff, command output, test results) before accepting the result. Treat claims without evidence as unconfirmed.
 - Subagents stay open after reporting. If the work is incomplete, send follow-up instructions with `subagent_message`. Once you accept the result, close it with `subagent_close`.
+- If the result is wrong or the run failed, retry with a fresh subagent: the original task plus the earlier report. Resume the old session only when its state matters (a worktree, uncommitted changes, a running process).
 </important>
 
 <important if="you are reviewing code, a diff, a branch, or a PR">
@@ -64,8 +65,11 @@
 |---|---|
 | No force push, `--amend`, `filter-branch`, `reset --hard` | `extensions/damage-control` (`hard: true` rules in `damage-control-rules.yaml`: blocked, no prompt) |
 | Other risky commands and protected paths (rm -r outside temp, `pkill -f`, secrets, read-only paths) | `extensions/damage-control`: Block/Allow once prompt; no answer in 2 min blocks. Only the user can pause the prompt (`/damage-control off [duration]`, per session); hard rules still block |
-| No `git commit` / `git push` unless asked | text only; `/commit` and `/pr` ask for confirmation |
-| ffgrep/fffind instead of grep/find | text only |
-| Prefer `@/` alias imports | text only (project lint where configured) |
+| No `git commit` / `git push` unless asked | `extensions/damage-control`: ask rule on `git commit` / `git push` (prompts once more inside `/commit` and `/pr`) |
+| ffgrep/fffind instead of grep/find | `extensions/damage-control`: `advise: true` rules; the command runs and a note joins its result (pipes, `git grep`, `rg` excluded) |
+| Prefer `@/` alias imports | text only; no alias in pi extensions. In projects with `@/`, add oxlint `no-restricted-imports` (see `correct` skill) |
+| Subagent kickoffs carry the worker contract | `extensions/subagents/worker-contract.ts`, injected by `buildSubagentTaskMessage` (`task-prompt.test.ts`) |
+| Retry with a fresh subagent | text only, repeated in the `subagent` / `subagent_message` tool text and in failed results (`core.test.ts`) |
+| `/review` keeps only run-proven findings | `extensions/superpowers/_review-prompts.ts` (`review-prompts.test.ts`) |
 | Only fnm's Node on PATH | zsh `brew` wrapper unlinks Homebrew's `node` (`zsh-aliases.zsh`) |
 </important>
