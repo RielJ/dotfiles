@@ -51,6 +51,19 @@ describe("rules loader", () => {
       /unknown section/,
     );
   });
+  test("advise: true loads as an advisory rule; advise plus hard is an error", () => {
+    const r = parseRules(
+      "bashToolPatterns:\n  - pattern: 'x'\n    reason: y\n    advise: true\n",
+    );
+    assert.equal(r.bash[0]?.advise, true);
+    assert.throws(
+      () =>
+        parseRules(
+          "bashToolPatterns:\n  - pattern: 'x'\n    reason: y\n    advise: true\n    hard: true\n",
+        ),
+      /advise and hard/,
+    );
+  });
   test("'' inside a single-quoted pattern is one quote", () => {
     const r = parseRules(
       "bashToolPatterns:\n  - pattern: 'it''s'\n    reason: q\n",
@@ -177,7 +190,7 @@ describe("pkill", () => {
     ["pgrep -l -- -weird-name", "allow"],
     ['echo "pkill -f foo"', "allow"],
     ["rg -n 'pkill -f' notes.md", "allow"],
-    ["git commit -m 'avoid pkill -f x -U 1'", "allow"],
+    ["git tag -a v1 -m 'avoid pkill -f x -U 1'", "allow"],
   ];
   for (const [cmd, want] of cases)
     test(`${want}: ${cmd.replace(/\n/g, " ⏎ ")}`, () =>
@@ -200,7 +213,7 @@ describe("path rules", () => {
   });
   test("secret names in patterns, messages and code are not reads", () => {
     assert.equal(action("rg -n '.env' src"), "allow");
-    assert.equal(action("git commit -m 'read PORT from .env'"), "allow");
+    assert.equal(action("git tag -a v1 -m 'read PORT from .env'"), "allow");
     assert.equal(
       action(
         "python3 - <<'EOF'\nimport json; json.dump(x, f)\nprint(event.key)\nEOF",
@@ -256,13 +269,70 @@ describe("path rules", () => {
 });
 
 describe("unrelated commands", () => {
+  for (const cmd of ["git status", "ls -la", "bun test", "rg -n env src"]) {
+    test(cmd, () => {
+      assert.equal(action(cmd), "allow");
+      assert.equal(bash(cmd).advice, undefined);
+    });
+  }
+});
+
+describe("advise rules: run, then append a note", () => {
+  const advised = (command: string) => (bash(command).advice ?? []).join(" ");
   for (const cmd of [
-    "git status",
-    "ls -la",
-    "bun test",
-    "git push origin main",
-    "rg -n env src",
+    "grep -rn foo src",
+    "find . -name '*.ts'",
+    "cd src && grep foo a.ts",
+    "ls; find . -type f",
+    "egrep x y",
   ]) {
-    test(cmd, () => assert.equal(action(cmd), "allow"));
+    test(`${cmd} → allow with an ffgrep/fffind note`, () => {
+      assert.equal(action(cmd), "allow");
+      assert.match(advised(cmd), /ffgrep|fffind/);
+    });
+  }
+  for (const cmd of [
+    "git log | grep fix",
+    "ps aux | grep node",
+    "git grep foo",
+    "rg -n grep src",
+    "echo find me",
+    "pgrep -fl node",
+  ]) {
+    test(`${cmd} → no note`, () => {
+      assert.equal(bash(cmd).advice, undefined);
+    });
+  }
+  test("advice rides along with an ask", () => {
+    const d = bash("find /Users/u/project -delete");
+    assert.equal(d.action, "ask");
+    assert.match((d.advice ?? []).join(" "), /fffind/);
+  });
+});
+
+describe("commit and push ask; force push stays hard", () => {
+  for (const cmd of [
+    "git commit -m x",
+    "git push origin main",
+    "git -C /repo commit -q -m x",
+    "cd repo && git push",
+  ]) {
+    test(`${cmd} → ask`, () => assert.equal(action(cmd), "ask"));
+  }
+  for (const cmd of [
+    "git push --force",
+    "git push -f origin main",
+    "git push --force-with-lease",
+    "git commit --amend -m x",
+  ]) {
+    test(`${cmd} → block`, () => assert.equal(action(cmd), "block"));
+  }
+  for (const cmd of [
+    "git commit-tree x",
+    "git log --grep=commit",
+    "git pushd",
+  ]) {
+    test(`${cmd} → not a commit/push`, () =>
+      assert.notEqual(action(cmd), "ask"));
   }
 });

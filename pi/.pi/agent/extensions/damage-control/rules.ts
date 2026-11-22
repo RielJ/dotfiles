@@ -5,6 +5,7 @@
  *     - pattern: '<JS regex, single-quoted, '' escapes a quote>'
  *       reason: <text>
  *       hard: true        # optional: refuse without asking
+ *       advise: true      # optional: run without asking, then append the reason to the result
  *       ask: true         # optional, accepted for compatibility (every rule asks)
  *   zeroAccessPaths: / readOnlyPaths: / noDeletePaths:
  *     - "<path pattern>"  # quoted or bare
@@ -17,6 +18,7 @@ export type BashRule = {
   source: string;
   reason: string;
   hard: boolean;
+  advise: boolean;
 };
 
 export type Rules = {
@@ -64,7 +66,13 @@ export function parseRules(text: string): Rules {
   const rules: Rules = { bash: [], zeroAccess: [], readOnly: [], noDelete: [] };
   let section: Section | undefined;
   let rule:
-    | { source?: string; reason?: string; hard: boolean; line: number }
+    | {
+        source?: string;
+        reason?: string;
+        hard: boolean;
+        advise: boolean;
+        line: number;
+      }
     | undefined;
 
   const finishRule = () => {
@@ -72,6 +80,11 @@ export function parseRules(text: string): Rules {
     if (rule.source === undefined || rule.reason === undefined) {
       throw new Error(
         `line ${rule.line}: bash rule needs both pattern and reason`,
+      );
+    }
+    if (rule.advise && rule.hard) {
+      throw new Error(
+        `line ${rule.line}: a rule cannot be both advise and hard`,
       );
     }
     let pattern: RegExp;
@@ -87,6 +100,7 @@ export function parseRules(text: string): Rules {
       source: rule.source,
       reason: rule.reason,
       hard: rule.hard,
+      advise: rule.advise,
     });
     rule = undefined;
   };
@@ -113,7 +127,7 @@ export function parseRules(text: string): Rules {
       if (!field) throw new Error(`line ${n}: expected "key: value"`);
       if (item) {
         finishRule();
-        rule = { hard: false, line: n };
+        rule = { hard: false, advise: false, line: n };
       }
       if (!rule)
         throw new Error(`line ${n}: field outside a "- pattern:" item`);
@@ -121,6 +135,7 @@ export function parseRules(text: string): Rules {
       if (key === "pattern") rule.source = scalar(value, n);
       else if (key === "reason") rule.reason = scalar(value, n);
       else if (key === "hard") rule.hard = bool(value, n);
+      else if (key === "advise") rule.advise = bool(value, n);
       else if (key === "ask") bool(value, n);
       else throw new Error(`line ${n}: unknown key ${key}`);
       continue;

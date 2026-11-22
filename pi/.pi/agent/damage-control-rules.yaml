@@ -1,6 +1,7 @@
 # Enforced by extensions/damage-control (every session, including subagents).
 # A match shows an approval prompt; no answer within 2 minutes blocks it.
 # `hard: true` refuses without asking (the absolute rules in AGENTS.md).
+# `advise: true` never asks: the command runs, the reason joins its result.
 # Patterns are JavaScript regexes matched against the whole bash command.
 #
 # rm -r / rm -f are checked in code (extensions/damage-control/policy.ts):
@@ -8,6 +9,13 @@
 # rm -f run without a prompt; recursive deletes elsewhere and $VAR targets ask.
 # The pkill/pgrep checks live there too.
 bashToolPatterns:
+  # Search: a note, not a prompt. `| grep`, git grep, rg, pgrep don't match.
+  - pattern: '(^|[;&(]|&&|\|\|)\s*(grep|egrep|fgrep)\s'
+    reason: Next time use the ffgrep tool, not grep in bash.
+    advise: true
+  - pattern: '(^|[;&(]|&&|\|\|)\s*find\s'
+    reason: Next time use the fffind tool, not find (unless -exec/-delete).
+    advise: true
   - pattern: '\bsudo\s+rm\b'
     reason: sudo rm
   - pattern: '\brmdir\s+--ignore-fail-on-non-empty'
@@ -32,6 +40,8 @@ bashToolPatterns:
   - pattern: '\bgit\s+commit\s+.*--amend\b'
     reason: git commit --amend is forbidden on pushed commits — make a new commit instead
     hard: true
+  - pattern: '(^|[;&(]|&&|\|\|)\s*git\s+(-C\s+\S+\s+)?(commit|push)(\s|$)'
+    reason: git commit / git push only when the user asked (AGENTS.md)
   - pattern: '\bgit\s+stash\s+clear\b'
     reason: git stash clear (deletes ALL stashes)
   - pattern: '\bgit\s+reflog\s+expire\b'

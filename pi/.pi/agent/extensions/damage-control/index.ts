@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import { AdviceQueue, appendAdvice } from "./advice.ts";
 import { gate } from "./approval.ts";
 import {
   DIALOG_PAUSE_MS,
@@ -54,7 +55,8 @@ function summarize(toolName: string, input: unknown): string {
 }
 
 /**
- * Enforces damage-control-rules.yaml. Hard rules block at once; every other match shows a
+ * Enforces damage-control-rules.yaml. Hard rules block at once; advise rules run and append
+ * their reason to the tool result; every other match shows a
  * Block/Allow once dialog (Block focused), and no answer within 2 minutes blocks the call with the reason.
  * /damage-control off [duration] pauses the dialog for this session only; hard rules still block.
  */
@@ -63,6 +65,7 @@ export default function damageControl(pi: ExtensionAPI) {
   let reportedError: string | undefined;
   const roots = tempRoots();
   const pause = new PauseSwitch();
+  const advice = new AdviceQueue();
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
   type UI = {
@@ -186,6 +189,16 @@ export default function damageControl(pi: ExtensionAPI) {
         "info",
       );
     }
+    if (!result) advice.add(event.toolCallId, decision.advice);
     return result;
   });
+
+  // advise rules: the call ran; append the note so the model sees the better tool.
+  pi.on("tool_result", async (event) => {
+    const notes = advice.take(event.toolCallId);
+    if (!notes) return undefined;
+    return { content: appendAdvice(event.content, notes) };
+  });
+
+  pi.on("agent_end", async () => advice.clear());
 }

@@ -2,12 +2,14 @@ import { absolutePath, firstMatch, isTempPath, type PathEnv } from "./paths.ts";
 import type { Rules } from "./rules.ts";
 import { commandName, commandWords, simpleCommands } from "./shell.ts";
 
-export type Finding = { reason: string; hard: boolean };
+/** `advise` findings never block or ask: their reason is appended to the tool result. */
+export type Finding = { reason: string; hard: boolean; advise?: boolean };
 
-export type Decision =
+export type Decision = (
   | { action: "allow" }
   | { action: "ask"; reasons: string[] }
-  | { action: "block"; reasons: string[] };
+  | { action: "block"; reasons: string[] }
+) & { advice?: string[] };
 
 const SAFE_KILL =
   "List the processes with `pgrep -fl 'pattern'` (options before the pattern), check the list, then `kill` the exact PIDs.";
@@ -325,7 +327,11 @@ export class Evaluator {
     const findings: Finding[] = [];
     for (const rule of this.rules.bash) {
       if (rule.pattern.test(command))
-        findings.push({ hard: rule.hard, reason: rule.reason });
+        findings.push({
+          hard: rule.hard,
+          advise: rule.advise,
+          reason: rule.reason,
+        });
     }
 
     this.vars = knownVariables(command, this.env);
@@ -439,9 +445,13 @@ function pushIf(list: Finding[], f: Finding | undefined) {
 }
 
 export function decide(findings: Finding[]): Decision {
-  if (!findings.length) return { action: "allow" };
   const unique = (fs: Finding[]) => [...new Set(fs.map((f) => f.reason))];
-  const hard = findings.filter((f) => f.hard);
+  const notes = unique(findings.filter((f) => f.advise));
+  const advice = notes.length ? { advice: notes } : {};
+  const gating = findings.filter((f) => !f.advise);
+  if (!gating.length) return { action: "allow", ...advice };
+  const hard = gating.filter((f) => f.hard);
+  // A hard block is final; advice on how to do it differently is noise.
   if (hard.length) return { action: "block", reasons: unique(hard) };
-  return { action: "ask", reasons: unique(findings) };
+  return { action: "ask", reasons: unique(gating), ...advice };
 }
