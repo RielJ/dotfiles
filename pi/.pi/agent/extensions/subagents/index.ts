@@ -786,6 +786,15 @@ function formatWidgetRightLabel(snapshot: StatusSnapshot): string {
   return ` stalled${detail}${duration} `;
 }
 
+/**
+ * Retry rule shown with every failed result and in the spawn/message tool
+ * text. A resumed session keeps its earlier wrong assumptions, so a retry
+ * starts fresh unless state lives in the old session.
+ */
+const RETRY_GUIDANCE =
+  "To retry, spawn a fresh subagent with the original task plus this report. " +
+  "Resume this one with subagent_message only when its state matters: a worktree, uncommitted changes, or a running process.";
+
 function resolveResultPresentation(
   result: Pick<
     SubagentResult,
@@ -812,7 +821,7 @@ function resolveResultPresentation(
       `Error: ${result.errorMessage ?? "unknown"}\n\n` +
       `Its work may be incomplete. Resuming it with subagent_message restarts ` +
       `the same session; ask it to re-check its changes (e.g. git status) ` +
-      `before continuing.\n\nLast message before the crash:\n${result.summary}${sessionRef}`
+      `before continuing.\n\nLast message before the crash:\n${result.summary}\n\n${RETRY_GUIDANCE}${sessionRef}`
     );
   }
 
@@ -825,13 +834,12 @@ function resolveResultPresentation(
       `Sub-agent "${name}" failed after ${formatElapsed(result.elapsed)} ` +
       `(provider/agent error — auto-retry exhausted).\n\n` +
       `Error: ${result.errorMessage}\n\n` +
-      `The subagent did not produce a result. You can retry by spawning a new ` +
-      `subagent or resume the session with subagent_message.${sessionRef}`
+      `The subagent did not produce a result.\n\n${RETRY_GUIDANCE}${sessionRef}`
     );
   }
 
   return result.exitCode !== 0
-    ? `Sub-agent "${name}" failed (exit code ${result.exitCode}).\n\n${result.summary}${sessionRef}`
+    ? `Sub-agent "${name}" failed (exit code ${result.exitCode}).\n\n${result.summary}\n\n${RETRY_GUIDANCE}${sessionRef}`
     : `Sub-agent "${name}" completed (${formatElapsed(result.elapsed)}).\n\n${result.summary}${sessionRef}`;
 }
 
@@ -1699,6 +1707,7 @@ function resolveResumeLaunchBehavior(): {
 }
 
 export const __test__ = {
+  RETRY_GUIDANCE,
   runningSubagents,
   keepAliveConfig,
   deliverTurnResult,
@@ -2734,6 +2743,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       "This is a fire-and-forget async tool: the call returns immediately with only an acknowledgement. " +
       "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
       "The subagent then STAYS OPEN by default: send follow-up work with subagent_message, and call subagent_close once you have accepted its result. Pass keepAlive: false for a one-shot run that closes itself. " +
+      RETRY_GUIDANCE +
+      " " +
       "Pass skills when the task needs specialized guidance, for example principles for an architecture choice or typescript-best-practices for TypeScript edits. Use { name, scope: 'global' | 'local' } to choose a skill source. " +
       "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
       "DO NOT fabricate, assume, or summarize results after calling this tool. " +
@@ -2743,6 +2754,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       "This is a fire-and-forget async tool: the call returns immediately with only an acknowledgement. " +
       "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
       "The subagent then STAYS OPEN by default: send follow-up work with subagent_message, and call subagent_close once you have accepted its result. Pass keepAlive: false for a one-shot run that closes itself. " +
+      RETRY_GUIDANCE +
+      " " +
       "Pass skills when the task needs specialized guidance, for example principles for an architecture choice or typescript-best-practices for TypeScript edits. Use { name, scope: 'global' | 'local' } to choose a skill source. " +
       "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
       "DO NOT fabricate, assume, or summarize results after calling this tool. " +
@@ -3701,11 +3714,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       "Messaging an open subagent (including one idle after delivering a result) returns immediately; its next result arrives as a steer message when its turn ends. " +
       "Resuming is a fire-and-forget async call: when the resumed sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up. " +
       "Call subagent_close when you no longer need an open subagent. " +
+      "For a retry or a fix round after a wrong result, prefer a fresh subagent with the original task plus the earlier report; resume only when state lives in this session (a worktree, uncommitted changes, or a running process). " +
       "DO NOT poll, sleep, tail logs, or read session files to detect completion — the harness handles delivery. " +
       "DO NOT fabricate or assume results. After calling, either end your turn or work on other independent tasks.",
     promptSnippet:
       "Message a subagent by name: steers it if running, resumes it if finished (same name either way). " +
       "`name` and `message` are required. Steering returns immediately; resuming delivers its result later as a steer message. " +
+      "For a retry after a wrong result, prefer a fresh subagent unless state lives in this session. " +
       "Do not poll or fabricate results.",
     parameters: Type.Object({
       name: Type.String({

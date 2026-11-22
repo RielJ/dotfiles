@@ -132,6 +132,9 @@ Autonomous subagents stay open after they finish. When a turn ends, the child pa
 - `subagent_message({ name, message })` sends follow-up work into the same live session. Its next result arrives the same way.
 - `subagent_close({ name })` ends the process and the window once you have accepted the result. It refuses while the subagent is mid-turn unless you pass `force: true`.
 - Closed subagents keep their session file, so `subagent_message` with the same name resumes them later.
+- Retries start fresh. After a failed or wrong result, spawn a new subagent with the original task plus the earlier report. A resumed session keeps its earlier wrong assumptions. Resume only when state lives in the old session: a worktree, uncommitted changes, or a running process. Failed results and the tool descriptions repeat this rule.
+
+Every kickoff starts with the worker contract in `worker-contract.ts`: the kickoff's bar is the whole bar, block only on a failing run, report evidence, make choices you can undo, and follow the git safety rules.
 
 Safety nets: a parked subagent closes itself after `keepAlive.idleCloseMinutes` (default 30, `0` disables), and every subagent closes when the parent session exits.
 

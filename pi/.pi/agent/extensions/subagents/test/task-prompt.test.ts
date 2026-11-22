@@ -5,6 +5,11 @@ import {
   SUBAGENT_REPORT_RULES,
   buildSubagentTaskMessage,
 } from "../task-prompt.ts";
+import { WORKER_CONTRACT } from "../worker-contract.ts";
+
+function count(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1;
+}
 
 describe("subagent task prompt", () => {
   it("places skills before the task and report rules after the summary", () => {
@@ -19,6 +24,7 @@ describe("subagent task prompt", () => {
     });
 
     const order = [
+      WORKER_CONTRACT,
       "You are a reviewer.",
       "Work autonomously.",
       "## Skills selected by orchestrator",
@@ -45,6 +51,29 @@ describe("subagent task prompt", () => {
       inheritsConversationContext: true,
     });
 
-    assert.equal(message, `Check the result\n\n${SUBAGENT_REPORT_RULES}`);
+    assert.equal(
+      message,
+      `${WORKER_CONTRACT}\n\nCheck the result\n\n${SUBAGENT_REPORT_RULES}`,
+    );
+  });
+
+  for (const inheritsConversationContext of [false, true]) {
+    it(`injects the worker contract exactly once (fork=${inheritsConversationContext})`, () => {
+      const message = buildSubagentTaskMessage({
+        task: "Do it",
+        role: "Role.",
+        inheritsConversationContext,
+      });
+      assert.ok(message.startsWith(WORKER_CONTRACT), message);
+      assert.equal(count(message, "## Worker contract"), 1);
+    });
+  }
+
+  it("states the bar, evidence and git rules", () => {
+    assert.match(WORKER_CONTRACT, /whole bar/);
+    assert.match(WORKER_CONTRACT, /evidence/i);
+    assert.match(WORKER_CONTRACT, /force push/i);
+    assert.match(WORKER_CONTRACT, /commit or push/i);
+    assert.match(WORKER_CONTRACT, /including --force-with-lease/);
   });
 });

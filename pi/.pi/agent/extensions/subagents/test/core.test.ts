@@ -250,6 +250,30 @@ describe("crash detection", () => {
     );
     assert.doesNotMatch(text, /auto-retry exhausted|completed/);
   });
+
+  it("tells the orchestrator to retry fresh on failure, not on success", () => {
+    const base = { elapsed: 5, summary: "report" };
+    const failures = [
+      { ...base, exitCode: 143, crashed: true, errorMessage: "killed" },
+      { ...base, exitCode: 1, errorMessage: "rate limited" },
+      { ...base, exitCode: 2 },
+    ];
+    for (const result of failures) {
+      const text = __test__.resolveResultPresentation(result, "lane-a");
+      assert.ok(text.includes(__test__.RETRY_GUIDANCE), text);
+      assert.match(text, /\n\nFollow up with subagent_message[\s\S]+$/);
+    }
+    const ok = __test__.resolveResultPresentation(
+      { ...base, exitCode: 0 },
+      "lane-a",
+    );
+    assert.ok(!ok.includes(__test__.RETRY_GUIDANCE));
+    assert.match(__test__.RETRY_GUIDANCE, /fresh subagent/);
+    assert.match(
+      __test__.RETRY_GUIDANCE,
+      /worktree|uncommitted|running process/,
+    );
+  });
 });
 
 describe("automatic resume after a crash", () => {
