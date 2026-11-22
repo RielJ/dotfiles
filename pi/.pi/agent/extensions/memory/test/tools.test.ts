@@ -116,4 +116,18 @@ describe("memory tools", () => {
     );
     assert.doesNotMatch(metadata, /\.pi|memory_get|extension/i);
   });
+
+  it("gates memory_write on signal and prefers a check over a note", () => {
+    const { tools } = setup();
+    const write = tools.find((t) => t.name === "memory_write");
+    assert.ok(write);
+    const text = [write.description, ...(write.promptGuidelines ?? [])].join(
+      "\n",
+    );
+    assert.match(text, /high-signal/);
+    assert.match(text, /high-frequency/);
+    assert.match(text, /high-impact/);
+    assert.match(text, /lint rule/);
+    assert.match(text, /Prefer a deterministic check over a memory note/);
+  });
 });

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 
 import {
+  buildDistillPrompt,
   type MemoryUI,
   runLint,
   runReview,
@@ -226,5 +227,45 @@ describe("/memory status", () => {
     assert.match(text, /Notes: 1 · inbox: 1/);
     assert.match(text, /global: 1 high, 0 medium, 0 low/);
     assert.match(text, /read outside content \(web_read\)/);
+  });
+});
+
+describe("/memory distill", () => {
+  it("lists every note and asks for a read-only proposal", () => {
+    const state = setup();
+    for (const summary of ["Use pnpm", "Run pnpm from the root"]) {
+      saveMemory(
+        { summary, why: "lockfile", scope: "global", requestedBy: "user" },
+        { root: state.root, index: state.index(), tainted: false },
+      );
+    }
+    const notes = listNotes(state.root);
+    const prompt = buildDistillPrompt(notes);
+    for (const note of notes) {
+      assert.ok(prompt.includes(note.id), `missing ${note.id}`);
+      assert.ok(prompt.includes(note.summary));
+    }
+    assert.match(prompt, /at least two notes/);
+    assert.match(prompt, /a lint rule, type or test now enforces/);
+    assert.match(prompt, /keep \| merge-into \| delete/);
+    assert.match(prompt, /Do not write, edit or delete/);
+  });
+
+  it("says there is nothing to distill when the store is empty", () => {
+    assert.match(buildDistillPrompt([]), /no notes/i);
+  });
+
+  it("does not change the store", () => {
+    const state = setup();
+    saveMemory(
+      { summary: "A fact", why: "x", scope: "global", requestedBy: "user" },
+      { root: state.root, index: state.index(), tainted: false },
+    );
+    const before = JSON.stringify(listNotes(state.root, { inbox: true }));
+    buildDistillPrompt(listNotes(state.root));
+    assert.equal(
+      JSON.stringify(listNotes(state.root, { inbox: true })),
+      before,
+    );
   });
 });

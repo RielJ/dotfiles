@@ -1,4 +1,4 @@
-/** /memory save | review | lint | status */
+/** /memory save | review | lint | distill | status */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -28,6 +28,32 @@ import {
   today,
 } from "./store.ts";
 import { saveMemory, similarity } from "./write.ts";
+
+/**
+ * Prompt for /memory distill: the agent proposes keep / merge / delete for
+ * every stored note. Read-only: the agent writes nothing, the user applies it.
+ */
+export function buildDistillPrompt(notes: Note[]): string {
+  if (!notes.length)
+    return "There are no notes in memory, so there is nothing to distill.";
+  const rows = notes.map(
+    (n) =>
+      `- ${n.id} [${n.scope}, ${n.type}, ${n.confidence}${n.inbox ? ", inbox" : ""}]: ${n.summary} (why: ${n.why})`,
+  );
+  return [
+    `Distill long-term memory. ${notes.length} stored note(s):`,
+    "",
+    ...rows,
+    "",
+    "Propose changes:",
+    "- Merge narrow notes into one principle only when it has evidence from at least two notes. Cite every id you merge.",
+    "- Propose deletion for notes about code that no longer exists, notes that a lint rule, type or test now enforces, and notes that restate a core rule. Check the code or config before you claim either.",
+    "- Keep everything else.",
+    "",
+    "Output one table with columns: id | keep | merge-into | delete | reason (one line).",
+    "Do not write, edit or delete any memory, and do not call memory_write. The user applies the result with /memory lint or by hand.",
+  ].join("\n");
+}
 
 /** The subset of ctx.ui the flows use, so tests can drive them. */
 export interface MemoryUI {
@@ -270,16 +296,17 @@ export function statusText(state: MemoryState, now = new Date()): string {
   return lines.join("\n");
 }
 
-const HELP = "Usage: /memory save <text> | review | lint | status";
+const HELP = "Usage: /memory save <text> | review | lint | distill | status";
 
 export function registerCommands(
   pi: ExtensionAPI,
   getState: () => MemoryState | null,
 ): void {
   pi.registerCommand("memory", {
-    description: "Long-term memory: save, review the inbox, lint, status",
+    description:
+      "Long-term memory: save, review the inbox, lint, distill (read-only merge/prune proposal), status",
     getArgumentCompletions: (prefix) =>
-      ["save", "review", "lint", "status"]
+      ["save", "review", "lint", "distill", "status"]
         .filter((s) => s.startsWith(prefix.trim()))
         .map((s) => ({ value: s, label: s })),
     handler: async (args, ctx) => {
@@ -300,6 +327,14 @@ export function registerCommands(
           break;
         case "lint":
           message = await runLint(state, ui);
+          break;
+        case "distill":
+          pi.sendUserMessage(
+            buildDistillPrompt(listNotes(state.root, { inbox: true })),
+            { deliverAs: "followUp" },
+          );
+          message =
+            "Sent the distill prompt. Nothing changes until you apply it.";
           break;
         case "status":
           message = statusText(state);

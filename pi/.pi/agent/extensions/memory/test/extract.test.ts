@@ -60,6 +60,13 @@ describe("buildExtractionPrompt", () => {
     assert.ok(prompt.includes("user: hi"));
   });
 
+  it("rejects candidates a check could encode, and expects zero notes often", () => {
+    const prompt = buildExtractionPrompt("user: hi", null);
+    assert.match(prompt, /high-signal/);
+    assert.match(prompt, /type, lint rule, test, script or config/);
+    assert.match(prompt, /Zero memories is the common, correct outcome/);
+  });
+
   it("keeps only the most recent MAX_CONVERSATION_CHARS characters", () => {
     const head = "HEAD-MARKER ";
     const conversation =

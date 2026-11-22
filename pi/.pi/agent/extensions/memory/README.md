@@ -15,6 +15,7 @@ Design and decisions: [docs/plans/memory-v0.md](../../docs/plans/memory-v0.md).
   - `save <text>` saves a note or a `core.md` rule;
   - `review` approves, edits or rejects inbox candidates;
   - `lint` is the weekly check of weak memories;
+  - `distill` asks the agent to propose keep, merge or delete for each note. It is read-only: nothing changes until you apply a proposal;
   - `status` shows counts and token use.
 
 ## Write policy
