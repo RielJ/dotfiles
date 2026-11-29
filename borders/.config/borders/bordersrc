@@ -1,11 +1,11 @@
 #!/bin/bash
 
 # JankyBorders Configuration
-# Matching Sway window borders style
+# Catppuccin Mocha: mauve accent, surface0 inactive. Matches SketchyBar.
 
 # Colors
-ACTIVE_COLOR="0xffc6a0f6"
-INACTIVE_COLOR="0xff333142"
+ACTIVE_COLOR="0xffcba6f7"
+INACTIVE_COLOR="0xff313244"
 TRANSPARENT="0x00000000"
 
 # Function to update border visibility based on window count

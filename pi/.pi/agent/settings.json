@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.6.0",
+  "lastChangelogVersion": "1.7.0",
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "high",
@@ -19,7 +19,7 @@
       "qmd": true
     }
   },
-  "theme": "dark-classic",
+  "theme": "catppuccin-mocha",
   "tuiMode": "regular",
   "usage": {
     "plan": "max20x"
@@ -50,14 +50,14 @@
     "-extensions/adw/src/index.ts"
   ],
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.11.2",
+    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.12.1",
     "{\"source\":\"npm:@tomooshi/condensed-milk-pi\",\"scope\":\"user\"}": "1.14.0",
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.1",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
     "{\"source\":\"npm:@tintinweb/pi-tasks\",\"scope\":\"user\"}": "0.9.1",
     "{\"source\":\"npm:@tmustier/pi-tab-status\",\"scope\":\"user\"}": "0.1.6",
     "{\"source\":\"npm:pi-bash-bg\",\"scope\":\"user\"}": "0.1.1",
     "{\"source\":\"npm:pi-tool-display\",\"scope\":\"user\"}": "0.5.0",
-    "{\"source\":\"npm:@llblab/pi-telegram\",\"scope\":\"user\"}": "0.59.2",
+    "{\"source\":\"npm:@llblab/pi-telegram\",\"scope\":\"user\"}": "0.60.1",
     "{\"source\":\"../../personal/contribs/pi-agent-browser-native\",\"scope\":\"user\"}": "0.7.1"
   }
 }
