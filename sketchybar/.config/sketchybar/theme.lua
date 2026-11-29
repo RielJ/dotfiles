@@ -1,5 +1,5 @@
 -- Single source for colors, fonts and sizes.
--- Palette: Catppuccin Mocha (mauve accent), shared with kitty, tmux, lazygit, nvim, borders and pi.
+-- Palette: Catppuccin Mocha (mauve accent), shared with kitty, tmux, lazygit and borders.
 -- https://catppuccin.com/palette
 
 local function alpha(color, a)

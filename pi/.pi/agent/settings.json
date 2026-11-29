@@ -19,7 +19,7 @@
       "qmd": true
     }
   },
-  "theme": "catppuccin-mocha",
+  "theme": "dark-classic",
   "tuiMode": "regular",
   "usage": {
     "plan": "max20x"
