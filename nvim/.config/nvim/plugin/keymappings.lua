@@ -76,6 +76,7 @@ map("n", "<leader>sb", "<cmd>Telescope git_branches<cr>", { desc = "Git branches
 map("n", "<leader>sf", "<cmd>Telescope find_files<cr>", { desc = "Find files" })
 map("n", "<leader>sr", "<cmd>Telescope oldfiles<cr>", { desc = "Recent files" })
 map("n", "<leader>sR", "<cmd>Telescope registers<cr>", { desc = "Registers" })
+map("n", "<leader>sn", "<cmd>NvimSessions<cr>", { desc = "Neovim sessions (close idle)" })
 
 -- Git --
 map("n", "<leader>gj", function()
