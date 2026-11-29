@@ -58,7 +58,10 @@ inner.horizontal = 10
 inner.vertical =   10
 outer.left =       10
 outer.bottom =     10
-outer.top =        10
+# The menu bar is hidden and SketchyBar (38pt) sits on top. On the built-in
+# display macOS already starts windows below the notch (38pt), so only the gap
+# is added there; other monitors start at 0 and need bar + gap.
+outer.top = [{ monitor.'built-in' = 10 }, 48]
 outer.right =      10
 
 # =============================================================================
@@ -100,16 +103,16 @@ alt-right = 'focus right'
 # Window Movement (Vim keys)
 # Sway: $mod+Shift+h/j/k/l move left/down/up/right
 # -----------------------------------------------------------------------------
-alt-shift-h = 'move left'
-alt-shift-j = 'move down'
-alt-shift-k = 'move up'
-alt-shift-l = 'move right'
+alt-shift-h = ['move left', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-shift-j = ['move down', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-shift-k = ['move up', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-shift-l = ['move right', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
 
 # Arrow key alternatives
-alt-shift-left = 'move left'
-alt-shift-down = 'move down'
-alt-shift-up = 'move up'
-alt-shift-right = 'move right'
+alt-shift-left = ['move left', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-shift-down = ['move down', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-shift-up = ['move up', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-shift-right = ['move right', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
 
 # -----------------------------------------------------------------------------
 # Workspace Switching
@@ -157,24 +160,24 @@ alt-shift-tab = 'exec-and-forget ~/.config/aerospace/scripts/prev-nonempty-works
 # Sway: $mod+f fullscreen, $mod+Shift+space floating toggle
 # -----------------------------------------------------------------------------
 alt-f = 'fullscreen'
-alt-shift-space = 'layout floating tiling'
+alt-shift-space = ['layout floating tiling', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
 
 # -----------------------------------------------------------------------------
 # Join Windows (replaces split command - works better with normalization)
 # Sway: $mod+b splith, $mod+v splitv
 # Note: With normalization enabled, use 'join-with' instead of 'split'
 # -----------------------------------------------------------------------------
-alt-b = 'join-with left'
-alt-v = 'join-with down'
+alt-b = ['join-with left', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-v = ['join-with down', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
 
 # -----------------------------------------------------------------------------
 # Layout Styles
 # Sway: $mod+s layout stacking, $mod+w layout tabbed, $mod+e layout toggle split
 # Note: AeroSpace uses 'accordion' for stacked/tabbed-like behavior
 # -----------------------------------------------------------------------------
-alt-s = 'layout accordion horizontal'
-alt-w = 'layout accordion vertical'
-alt-e = 'layout tiles horizontal vertical'
+alt-s = ['layout accordion horizontal', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-w = ['layout accordion vertical', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-e = ['layout tiles horizontal vertical', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
 
 # -----------------------------------------------------------------------------
 # Focus Back and Forth (alternative to focus parent)
@@ -211,8 +214,8 @@ alt-equal = 'balance-sizes'
 # -----------------------------------------------------------------------------
 # Additional Join Windows shortcuts
 # -----------------------------------------------------------------------------
-alt-shift-b = 'join-with right'
-alt-shift-v = 'join-with up'
+alt-shift-b = ['join-with right', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
+alt-shift-v = ['join-with up', 'exec-and-forget sketchybar --trigger aerospace_layout_change']
 
 # =============================================================================
 # Resize Mode Keybindings

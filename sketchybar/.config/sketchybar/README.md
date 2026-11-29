@@ -1,45 +1,46 @@
-# Sketchybar Configuration
+# SketchyBar
 
-This is a highly modular and customizable Sketchybar configuration written primarily in Lua. It leverages Sketchybar's Lua plugin to create a dynamic and event-driven bar.
+A floating-island bar modeled on [Serpantinum](https://github.com/ilyamiro/serpantinum),
+adapted to a notched MacBook and AeroSpace. It uses the Catppuccin Mocha palette (mauve accent)
+shared with kitty, tmux, lazygit, Neovim, JankyBorders, and pi.
 
-## How It Works
+```
+[] [] [1 2 [3  ] 4 … 0]      [♪ title ⏮ ▶ ⏭] ▐ notch ▌ ☀ 24°C      [ EN  ↕ 4.4 KBps/1.2 KBps  On  Audio  80  06:05:42 AM / Monday, November 30]
+```
 
-The configuration is loaded in the following sequence:
+## Layout
 
-1.  **Entry Point (`sketchybarrc`)**: When Sketchybar starts, it executes the `sketchybarrc` file. This script is the main entry point for the entire configuration.
+| File | What it draws |
+| --- | --- |
+| `theme.lua` | Colors, fonts, sizes, and icons. Edit this to restyle the bar. |
+| `bar.lua` | Transparent bar and item defaults. `notch_width` reserves the notch. |
+| `items/init.lua` | Groups items into islands and sets their order. |
+| `items/ui.lua` | Shared builders: `spacer`, `island`, `icon_button`, `hover`, `shorten`, `text_width`. |
+| `items/launcher.lua` | Search (opens Raycast) and bell (opens Notification Center) buttons, one island each. |
+| `items/workspaces.lua` | AeroSpace workspaces 1–10 as numbers. The focused one animates open into an accent outline with the real macOS icon of each app on it (`app.<bundle-id>`, max 5). Icons are ordered left to right by window center, the order `focus left/right` walks; all but the focused app are dimmed. Occupied ones are filled, empty ones are dimmed. The AeroSpace move/join/layout bindings send `aerospace_layout_change` so the order follows window moves. |
+| `items/media.lua` | Now playing through `media-control`, left of the notch: cover, title, time, and controls. |
+| `items/weather.lua` | Weather from wttr.in, right of the notch. Refreshes every 30 minutes. |
+| `items/status.lua` | CPU and RAM use (every 4 s; click for Activity Monitor), Wi-Fi with upload/download rates (from `netstat`, every 2 s), Bluetooth, volume (scroll to change), and battery pills. |
+| `items/clock.lua` | Time over date, at the far right of the status island. |
+| `helpers/barguard.swift` | Background helper, started by `helpers/barguard.lua` on every load. It pushes any window whose top edge is above the bar plus `size.window_gap` down to that line. AeroSpace gaps only cover tiled windows, so without it floating windows (Finder, Preview) end up against the bar. Rebuilt into `~/.local/share/sketchybar/` when the source changes. |
+| `helpers/winx.swift` | Prints each on-screen window's id and center x for the workspace icon order. Needs no permissions. |
+| `helpers/build.lua` | Compiles `helpers/<name>.swift` into `~/.local/share/sketchybar/` when the source changes. |
 
-2.  **Lua Initialization (`init.lua`)**: `sketchybarrc` immediately hands over control to the main `init.lua` script. This script is the orchestrator for the entire setup. It loads all other configuration files in a specific order.
+## Notes
 
-3.  **Core Configuration**: `init.lua` first loads the core bar settings (`bar.lua`) and then a set of default properties (`settings.lua`, `appearance.lua`, etc.) that apply to all items.
-
-4.  **Items and Widgets**: After the core setup, it loads all the individual bar items from the `items/` directory. Each file in this directory (e.g., `cpu.lua`, `wifi.lua`, `media.lua`) corresponds to a specific element on the bar.
-
-5.  **Event Loop**: Once the entire configuration is loaded, an event loop (`sbar.event_loop()`) is started. This loop listens for system events (like Wi-Fi changes, media playback, or front application switches) and updates the corresponding bar items in real-time.
-
-6.  **Helpers**: The `helpers/` directory contains custom C programs that act as event providers for things not natively supported by Sketchybar, such as CPU load. These are compiled automatically.
-
-## File Structure & Customization
-
-To customize the bar, you should edit the following files:
-
-### Main Settings
-
-These files control the overall look and feel of the bar.
-
-*   `settings.lua`: The primary file for customization. Here you can change the bar's height, corner radius, and default item/text padding.
-*   `appearance.lua`: Defines the color palette for the entire bar. Change the colors here to theme your bar.
-*   `fonts.lua`: All font definitions are located here. You can change font families, sizes, and styles.
-*   `icons.lua`: A central repository for all icons used across the bar.
-
-### Bar Layout and Items
-
-*   `bar.lua`: Configures the main properties of the bar itself, such as its position, blur, and background color.
-*   `items/`: This directory contains the configuration for every item and widget on the bar.
-    *   To **remove an item**, comment out its `require` statement in `items/init.lua`.
-    *   To **add a new item**, create a new `.lua` file in this directory and `require` it in `items/init.lua`.
-    *   To **change the position of items**, you can reorder the `require` statements in `items/init.lua` or change the `position` property within the item's file itself.
-
-### Advanced
-
-*   `helpers/`: This directory contains the source code for custom event providers. You generally won't need to touch these files unless you are adding a new, complex feature that requires an external helper.
-*   `sketchybarrc`: The main entry point. You should not need to edit this file.
+- Items with position `q` (left of the notch) or `right` are laid out right to left.
+  Add them in reverse on-screen order.
+- Shell commands passed to `sbar.exec` must not break a line before `|`: the newline
+  ends the command and the pipe never runs.
+- Some audio outputs (USB interfaces such as the Scarlett 2i2) have no software volume.
+  The volume pill shows the device name for them.
+- The bell clicks the menu-bar clock through System Events, so SketchyBar needs
+  Accessibility permission.
+- AeroSpace sends `aerospace_workspace_change` from `exec-on-workspace-change` in
+  `~/.aerospace.toml`.
+- The Wi-Fi item shows rates for the default-route interface instead of the SSID,
+  which macOS redacts from scripts. The icon turns grey when offline.
+- barguard needs its own Accessibility permission. Rebuilding it changes its signature,
+  so the permission has to be granted again after the Swift file is edited.
+- Dependencies: `sketchybar`, `media-control`, `jq`, `imagemagick`, Raycast, and
+  JetBrainsMono Nerd Font, and Xcode command-line tools (`swiftc`).
