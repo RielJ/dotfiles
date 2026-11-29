@@ -1,0 +1,48 @@
+# Test conflict rules, read by the subagents test coordinator and by the
+# child-side block in subagent-done.ts. Repo-specific rules go in
+# ~/.pi/memory/repos/<key>/test-conflicts.yaml and are merged with these.
+#
+# Patterns: "prog arg..." matches when the program is `prog` and the listed
+# arguments appear in that order. "/regex/" matches the whole command text.
+# The skill `test-conflicts` documents the format and how rules are added.
+
+groups:
+  browser:
+    commands:
+      - "playwright"
+      - "bowser"
+      - "agent-browser"
+      - "cypress"
+      - "/@playwright\\/test/"
+      # Vitest browser mode drives a real browser; plain vitest stays safe.
+      # Browser mode enabled only in vitest.config needs a repo rule.
+      - "/\\bvitest\\b.*--browser\\b/"
+    configFiles:
+      - "playwright.config.*"
+      - "cypress.config.*"
+
+# Known not to conflict with anything: no consult, run in parallel.
+safe:
+  commands:
+    - "tsc"
+    - "oxlint"
+    - "oxfmt"
+    - "eslint"
+    - "prettier"
+    - "biome"
+    - "vitest"
+    - "jest"
+    - "bun test"
+
+# Log lines that suggest a failure was caused by another run.
+contention:
+  - pattern: "EADDRINUSE"
+  - pattern: "address already in use"
+  - pattern: "database is locked"
+  - pattern: "ProcessSingleton|profile (directory )?is (already )?in use"
+  - pattern: "SingletonLock"
+  - pattern: "Unable to acquire lock|\\.lock.*exists"
+
+longRunning:
+  seconds: 60
+  nameHeuristic: "e2e|integration|test:all|full"

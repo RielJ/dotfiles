@@ -41,6 +41,6 @@ Leave the changes uncommitted. The user decides when to commit.
 
 ## Keep the rule table
 
-Last, keep a table in `AGENTS.md` that pairs each rule with what enforces it (a type, a lint rule, a test, or "judgment only"). When the user corrects you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that's a repeat, so fix it at the highest level in the same change. Drop a rule once its mistake can't happen.
+Last, keep a table that pairs each rule with what enforces it (a type, a lint rule, a test, or "judgment only"). When the user corrects you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that's a repeat, so fix it at the highest level in the same change. Drop a rule once its mistake can't happen. Put the table where `AGENTS.md` points to it: a linked doc (such as `docs/enforcers.md`) keeps it out of every request, while `AGENTS.md` itself is fine when it's short.
 
 **Reply:** each class with its evidence, the level you picked, and why a higher level didn't work.

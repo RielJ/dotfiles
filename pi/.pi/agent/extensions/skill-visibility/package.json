@@ -1,0 +1,13 @@
+{
+  "name": "pi-skill-visibility",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hide rarely used skills from the model's skills catalog; /skill:name still loads them",
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

@@ -1,6 +1,6 @@
 ---
 name: design
-description: Design engineering for web UI. Builds animations, polishes surfaces, icons and micro-motion with exact values, reviews UI taste, audits motion across a codebase, and checks Web Interface Guidelines compliance (accessibility, focus, forms, typography). Also covers typography, color, layout and spacing, simplifying cluttered screens, hardening against edge cases, and avoiding AI-generated looks. Use for "animate this", "add motion", "polish", "make this feel right", "simplify", "review my UI", "check accessibility", "audit design", "audit the animations", or "make it not look AI-generated". Skip for React performance (vercel-react-best-practices) and shadcn setup (shadcn).
+description: Design engineering for web UI. Builds animations, polishes surfaces, icons and micro-motion with exact values, reviews UI taste in code or in the rendered page, audits motion across a codebase, and checks Web Interface Guidelines compliance (accessibility, focus, forms, typography). Also covers typography, color, layout and spacing, simplifying cluttered screens, hardening against edge cases, and avoiding AI-generated looks. Use for "animate this", "add motion", "polish", "make this feel right", "simplify", "review my UI", "review the rendered UI" or a URL, "look and feel", "readability", "check accessibility", "audit design", "audit the animations", or "make it not look AI-generated". Skip for React performance (vercel-react-best-practices) and shadcn setup (shadcn).
 ---
 
 # Design
@@ -19,6 +19,7 @@ Identify the mode from the request, load its reference, and follow it. One reque
 | "Animate this", add motion, build a transition | Build animation | [build-animation.md](references/build-animation.md), [animation-recipes.md](references/animation-recipes.md) |
 | Polish radii, shadows, icons, press states, enter and exit motion | Polish | [polish.md](references/polish.md) |
 | "Review my UI", check taste in a diff or file | Taste review | This file, then the topic references the findings touch |
+| `/skill:design review <url>`, review the rendered page, look and feel, visibility, readability, how the animations look | Rendered review | [review-rendered.md](references/review-rendered.md); it has its own report format |
 | "Check accessibility", "Web Interface Guidelines", compliance audit | Compliance audit | [Compliance audit](#compliance-audit) below |
 | "What could animate here?", "make it feel more alive" | Motion opportunities | [opportunities.md](references/opportunities.md) |
 | "Audit the motion", "improve the animations" across a codebase | Motion audit | [motion-audit.md](references/motion-audit.md) |

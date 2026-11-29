@@ -448,6 +448,7 @@ describe("child sandbox", () => {
       "ask_question",
       "ffgrep",
       "read",
+      "request_test",
     ]);
     // No restriction requested → child keeps its default toolset.
     assert.equal(__test__.buildSubagentToolAllowlist(""), null);
@@ -495,6 +496,68 @@ describe("child sandbox", () => {
     for (const arg of extensionArgs) {
       assert.ok(existsSync(arg.replace(/^'|'$/g, "")));
     }
+  });
+
+  it("drops the skills catalog only when the loadout asks for it", () => {
+    // The catalog costs ~5k tokens per child call; orchestrator-selected
+    // skills arrive inlined in the kickoff, so restricted children skip it.
+    const dir = mkdtempSync(join(tmpdir(), "subagent-noskills-"));
+    tempDirs.push(dir);
+    const spawn = (overrides: {
+      toolAllowlist: string | null;
+      noSkills?: boolean;
+    }) => {
+      const parts: string[] = ["pi"];
+      __test__.applySandboxToParts(
+        parts,
+        {
+          agent: "implement",
+          model: null,
+          thinking: null,
+          systemPromptMode: null,
+          identity: null,
+          spawnable: null,
+          autoExit: true,
+          cwd: dir,
+          agentDir: null,
+          ...overrides,
+        },
+        { artifactDir: dir, name: "slice" },
+      );
+      return parts;
+    };
+    assert.ok(
+      spawn({ toolAllowlist: "read,bash", noSkills: true }).includes(
+        "--no-skills",
+      ),
+    );
+    // Loadouts written before the flag existed resume unchanged.
+    assert.ok(!spawn({ toolAllowlist: "read,bash" }).includes("--no-skills"));
+    // An unrestricted spawn replays the parent's full setup.
+    assert.ok(
+      !spawn({ toolAllowlist: null, noSkills: true }).includes("--no-skills"),
+    );
+  });
+
+  it("keeps skill discovery when the profile delivers /skill: prompts", () => {
+    const drop = __test__.shouldDropSkillCatalog;
+    assert.equal(
+      drop({ toolAllowlist: "read", profileSkills: undefined, sandbox: false }),
+      true,
+    );
+    assert.equal(
+      drop({ toolAllowlist: "read", profileSkills: "tdd", sandbox: false }),
+      false,
+    );
+    assert.equal(
+      drop({ toolAllowlist: null, profileSkills: undefined, sandbox: false }),
+      false,
+    );
+    // Container children already get --no-skills from CONTAINER_CHILD_FLAGS.
+    assert.equal(
+      drop({ toolAllowlist: "read", profileSkills: undefined, sandbox: true }),
+      false,
+    );
   });
 
   it("loads the base extensions in every default-deny child, pi-bash-bg only with bash", () => {
@@ -580,7 +643,16 @@ describe("extension registration", () => {
       sendUserMessage() {},
       sendMessage() {},
     };
-    subagentsExtension(api);
+    // The rule tools register only at depth 0. Clear the ambient depth so the
+    // test passes when a subagent runs it too.
+    const previousDepth = process.env.PI_SUBAGENT_DEPTH;
+    delete process.env.PI_SUBAGENT_DEPTH;
+    try {
+      subagentsExtension(api);
+    } finally {
+      if (previousDepth !== undefined)
+        process.env.PI_SUBAGENT_DEPTH = previousDepth;
+    }
     assert.deepEqual(
       [
         "subagent",
@@ -588,11 +660,15 @@ describe("extension registration", () => {
         "subagent_close",
         "subagents_list",
         "subagent_attach",
+        // test coordinator, top-level session only
+        "test_rule_dryrun",
+        "test_rule_decide",
       ].sort(),
       tools.sort(),
     );
     assert.ok(commands.includes("subagent"));
     assert.ok(commands.includes("subagent-attach"));
+    assert.ok(commands.includes("tests"));
   });
 });
 

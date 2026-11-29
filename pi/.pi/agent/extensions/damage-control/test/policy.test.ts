@@ -310,20 +310,25 @@ describe("advise rules: run, then append a note", () => {
   });
 });
 
-describe("commit and push ask; force push stays hard", () => {
+describe("push asks; commit runs; force push and amend stay hard", () => {
+  for (const cmd of ["git push origin main", "cd repo && git push"]) {
+    test(`${cmd} → ask`, () => assert.equal(action(cmd), "ask"));
+  }
   for (const cmd of [
     "git commit -m x",
-    "git push origin main",
     "git -C /repo commit -q -m x",
-    "cd repo && git push",
+    "cd repo && git commit -am x",
   ]) {
-    test(`${cmd} → ask`, () => assert.equal(action(cmd), "ask"));
+    test(`${cmd} → allow`, () => assert.equal(action(cmd), "allow"));
   }
   for (const cmd of [
     "git push --force",
     "git push -f origin main",
     "git push --force-with-lease",
     "git commit --amend -m x",
+    "git commit --amend",
+    "git -C /repo commit --amend --no-edit",
+    "cd repo && git commit -a --amend",
   ]) {
     test(`${cmd} → block`, () => assert.equal(action(cmd), "block"));
   }

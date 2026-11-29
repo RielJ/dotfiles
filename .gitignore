@@ -16,6 +16,8 @@ pi/.pi/multi-runs/
 pi/.pi/agent-sessions/
 pi/.pi/pi-lens/
 pi/.pi/tasks/
+pi/.pi/test-locks/
+pi/.pi/test-results/
 
 # Karabiner saves imported rule sets here; enabled rules live in karabiner.json
 karabiner/.config/karabiner/assets/

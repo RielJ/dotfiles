@@ -73,6 +73,8 @@ describe("subagent task prompt", () => {
     assert.match(WORKER_CONTRACT, /whole bar/);
     assert.match(WORKER_CONTRACT, /evidence/i);
     assert.match(WORKER_CONTRACT, /force push/i);
+    assert.match(WORKER_CONTRACT, /parallel calls/);
+    assert.match(WORKER_CONTRACT, /not with python, node, perl or sed scripts/);
     assert.match(WORKER_CONTRACT, /commit or push/i);
     assert.match(WORKER_CONTRACT, /including --force-with-lease/);
   });

@@ -7,6 +7,7 @@ import { afterEach, describe, it } from "node:test";
 import {
   normalizeSkillRequests,
   renderSkillBlocks,
+  renderSkillBlocksBudgeted,
   resolveRequestedSkills,
   type SkillCandidate,
 } from "../skill-injection.ts";
@@ -132,5 +133,57 @@ describe("orchestrator-selected skills", () => {
       ]),
       `<skill name="principles" scope="global" location="${skillFile}">\nReferences are relative to ${skillDir}.\n\n# Principles\n\nRead references/root-causes.md.\n</skill>`,
     );
+  });
+
+  it("inlines skills up to the budget and lists the rest by path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "subagent-skills-"));
+    tempDirs.push(dir);
+    const make = (name: string, bytes: number): SkillCandidate => {
+      const skillDir = join(dir, name);
+      mkdirSync(skillDir);
+      const filePath = join(skillDir, "SKILL.md");
+      writeFileSync(filePath, `# ${name}\n${"x".repeat(bytes)}\n`);
+      return { name, scope: "global", filePath, baseDir: skillDir };
+    };
+    const skills = [
+      make("a", 100),
+      make("b", 100),
+      make("big", 5000),
+      make("c", 100),
+      make("d", 100),
+    ];
+
+    const out = renderSkillBlocksBudgeted(skills, {
+      maxInline: 3,
+      maxBytes: 2000,
+    });
+
+    // a, b inline; big exceeds bytes; c is the third inline; d over count.
+    assert.deepEqual(out.inlined, ["a", "b", "c"]);
+    assert.deepEqual(out.listed, ["big", "d"]);
+    assert.match(out.text, /<skill name="a"/);
+    assert.match(out.text, /<skill name="c"/);
+    assert.doesNotMatch(out.text, /<skill name="big"/);
+    assert.ok(out.text.includes(skills[2].filePath));
+    assert.ok(out.text.includes(skills[4].filePath));
+    assert.match(out.text, /Read each listed SKILL\.md before/);
+  });
+
+  it("delivers every skill when all fit, with no listing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "subagent-skills-"));
+    tempDirs.push(dir);
+    const skillDir = join(dir, "one");
+    mkdirSync(skillDir);
+    const filePath = join(skillDir, "SKILL.md");
+    writeFileSync(filePath, "# one\n");
+    const one: SkillCandidate = {
+      name: "one",
+      scope: "local",
+      filePath,
+      baseDir: skillDir,
+    };
+    const out = renderSkillBlocksBudgeted([one]);
+    assert.equal(out.text, renderSkillBlocks([one]));
+    assert.deepEqual(out.listed, []);
   });
 });

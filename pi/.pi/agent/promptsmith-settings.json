@@ -11,7 +11,7 @@
   "includeRecentConversation": false,
   "includeProjectMetadata": false,
   "statusBarEnabled": false,
-  "rewriteStrength": "balanced",
+  "rewriteStrength": "light",
   "rewriteMode": "auto",
   "previewBeforeReplace": true,
   "autoSendEnhancedPrompt": false,

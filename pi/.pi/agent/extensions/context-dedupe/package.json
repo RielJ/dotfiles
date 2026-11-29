@@ -1,0 +1,13 @@
+{
+  "name": "pi-context-dedupe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Load each AGENTS.md once when a symlinked agent dir makes pi see it twice",
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

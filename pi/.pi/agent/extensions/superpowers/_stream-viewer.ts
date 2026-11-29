@@ -67,7 +67,7 @@ function resultText(result: unknown): string {
     .join("\n");
 }
 
-function closeBlock(state: RenderState): string {
+export function closeBlock(state: RenderState): string {
   if (state.block === "none") return "";
   const out = state.block === "thinking" ? `${RESET}\n` : "\n";
   state.block = "none";
@@ -179,7 +179,7 @@ function renderLines(lines: string[], state: RenderState): string {
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function waitForQuit(ms: number): Promise<void> {
+export function waitForQuit(ms: number): Promise<void> {
   return new Promise((resolve) => {
     const finish = () => {
       clearTimeout(timer);

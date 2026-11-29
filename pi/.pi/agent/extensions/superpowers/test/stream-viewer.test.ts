@@ -134,29 +134,35 @@ describe("pidAlive", () => {
 });
 
 describe("viewer script", () => {
-  it("runs under plain node and renders a finished worker's stream", () => {
-    const file = path.join(tmp, "worker.ndjson");
-    fs.writeFileSync(
-      file,
-      `${EVENTS.map((ev) => JSON.stringify(ev)).join("\n")}\n`,
-    );
-    const dead = spawnSync(process.execPath, ["-e", "0"]).pid ?? 0;
-    // stdin is not a TTY here, so the viewer lingers on a timer; kill it once output is checked.
-    const out = spawnSync(
-      process.execPath,
-      [VIEWER, file, String(dead), "Opus", "5.5"],
-      {
-        encoding: "utf8",
-        timeout: 5_000,
-      },
-    );
-    const text = strip(out.stdout);
-    assert.match(text, /^Opus 5\.5\n/);
-    assert.match(text, /▸ read src\/app\.ts/);
-    assert.match(text, /1\. Fix it\n/);
-    assert.match(text, /■ worker exited\./);
-    assert.equal(out.stderr, "");
-  });
+  // The viewer lingers 10 minutes on a non-TTY stdin, so spawnSync always runs
+  // to its 5 s kill timeout. The test timeout must exceed that (bun defaults to 5 s).
+  it(
+    "runs under plain node and renders a finished worker's stream",
+    { timeout: 15_000 },
+    () => {
+      const file = path.join(tmp, "worker.ndjson");
+      fs.writeFileSync(
+        file,
+        `${EVENTS.map((ev) => JSON.stringify(ev)).join("\n")}\n`,
+      );
+      const dead = spawnSync(process.execPath, ["-e", "0"]).pid ?? 0;
+      // stdin is not a TTY here, so the viewer lingers on a timer; kill it once output is checked.
+      const out = spawnSync(
+        process.execPath,
+        [VIEWER, file, String(dead), "Opus", "5.5"],
+        {
+          encoding: "utf8",
+          timeout: 5_000,
+        },
+      );
+      const text = strip(out.stdout);
+      assert.match(text, /^Opus 5\.5\n/);
+      assert.match(text, /▸ read src\/app\.ts/);
+      assert.match(text, /1\. Fix it\n/);
+      assert.match(text, /■ worker exited\./);
+      assert.equal(out.stderr, "");
+    },
+  );
 
   it("prints usage and exits 2 on bad arguments", () => {
     const out = spawnSync(process.execPath, [VIEWER, "only-a-file"], {

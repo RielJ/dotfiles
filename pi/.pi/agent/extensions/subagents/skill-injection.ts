@@ -123,13 +123,71 @@ function stripFrontmatter(content: string): string {
   return content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
 }
 
+function renderSkillBlock(skill: SkillCandidate): string {
+  const body = stripFrontmatter(readFileSync(skill.filePath, "utf8")).trim();
+  return `<skill name="${skill.name}" scope="${skill.scope}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
+}
+
 export function renderSkillBlocks(skills: readonly SkillCandidate[]): string {
-  return skills
-    .map((skill) => {
-      const body = stripFrontmatter(
-        readFileSync(skill.filePath, "utf8"),
-      ).trim();
-      return `<skill name="${skill.name}" scope="${skill.scope}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
-    })
-    .join("\n\n");
+  return skills.map(renderSkillBlock).join("\n\n");
+}
+
+export interface SkillBudget {
+  /** Most skills inlined into the first prompt. */
+  maxInline: number;
+  /** Most bytes of inlined skill text. */
+  maxBytes: number;
+}
+
+export const DEFAULT_SKILL_BUDGET: SkillBudget = {
+  maxInline: 3,
+  maxBytes: 24 * 1024,
+};
+
+export interface BudgetedSkillBlocks {
+  text: string;
+  inlined: string[];
+  listed: string[];
+}
+
+/**
+ * Deliver every selected skill without bloating the first prompt: inline
+ * skills in request order while they fit the budget, and list the rest by
+ * path so the child reads them when needed. Nothing is dropped.
+ */
+export function renderSkillBlocksBudgeted(
+  skills: readonly SkillCandidate[],
+  budget: SkillBudget = DEFAULT_SKILL_BUDGET,
+): BudgetedSkillBlocks {
+  const blocks: string[] = [];
+  const inlined: string[] = [];
+  const listed: SkillCandidate[] = [];
+  let bytes = 0;
+
+  for (const skill of skills) {
+    const block = renderSkillBlock(skill);
+    const size = Buffer.byteLength(block, "utf8");
+    if (inlined.length < budget.maxInline && bytes + size <= budget.maxBytes) {
+      blocks.push(block);
+      inlined.push(skill.name);
+      bytes += size;
+    } else {
+      listed.push(skill);
+    }
+  }
+
+  if (listed.length > 0) {
+    const lines = listed.map(
+      (skill) => `- ${skill.name} (${skill.scope}): ${skill.filePath}`,
+    );
+    blocks.push(
+      `<skills-not-inlined>\nThese skills were also selected for this task but not inlined, to keep the first prompt small. Read each listed SKILL.md before the step it applies to; its references are relative to its directory.\n${lines.join("\n")}\n</skills-not-inlined>`,
+    );
+  }
+
+  return {
+    text: blocks.join("\n\n"),
+    inlined,
+    listed: listed.map((skill) => skill.name),
+  };
 }

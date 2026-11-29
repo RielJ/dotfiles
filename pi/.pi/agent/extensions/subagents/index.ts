@@ -78,7 +78,7 @@ import {
 } from "./session.ts";
 import { discoverSkillCandidates } from "./skill-discovery.ts";
 import {
-  renderSkillBlocks,
+  renderSkillBlocksBudgeted,
   resolveRequestedSkills,
   type SkillCandidate,
 } from "./skill-injection.ts";
@@ -97,6 +97,10 @@ import {
 } from "./status.ts";
 import { buildSubagentTaskMessage } from "./task-prompt.ts";
 import {
+  installTestCoordination,
+  type TestCoordination,
+} from "./test-coordinator/extension.ts";
+import {
   isMuxAvailable,
   muxSetupHint,
   createSurface,
@@ -111,6 +115,7 @@ import {
   wrapSubagentCommand,
   exitStatusFile,
 } from "./tmux.ts";
+import { getUsagePaceNote } from "./usage-pace.ts";
 import {
   allocateSubagentWorktree,
   describeWorktreeRelease,
@@ -178,7 +183,10 @@ const SubagentParams = Type.Object({
     Type.String({ description: "Deprecated alias for profile." }),
   ),
   model: Type.Optional(
-    Type.String({ description: "Model override (overrides profile default)." }),
+    Type.String({
+      description:
+        "Model override; omit to use the profile default. Pick per task: anthropic/claude-opus-5-5 for design, ambiguous, or hard-debugging work; anthropic/claude-sonnet-5-5 for well-specified edits; anthropic/claude-haiku-5-5 for trivial lookups.",
+    }),
   ),
   skills: Type.Optional(
     Type.Array(
@@ -987,6 +995,8 @@ const RUNNING_CHILDREN_COUNT_KEY = Symbol.for(
 let latestCtx: ExtensionContext | null = null;
 /** Latest ExtensionAPI, used to deliver ask_question notifications from the watcher. */
 let latestPi: ExtensionAPI | null = null;
+/** Test coordinator wiring (top-level host, child env); set at extension load. */
+let testCoordination: TestCoordination | null = null;
 
 /** Interval timer for widget re-renders. */
 let widgetInterval: ReturnType<typeof setInterval> | null = null;
@@ -1216,7 +1226,7 @@ function updateWidget() {
  * first positional message so that /skill: args land in messages[1..] and arrive
  * as standalone prompts in the child session.
  */
-const SUBAGENT_CONTROL_TOOLS = ["ask_question"] as const;
+const SUBAGENT_CONTROL_TOOLS = ["ask_question", "request_test"] as const;
 
 /** Model used when neither the caller nor the profile picks one. */
 export const DEFAULT_SUBAGENT_MODEL = "anthropic/claude-sonnet-5-5";
@@ -1287,12 +1297,31 @@ function getChildBaseExtensionPaths(toolAllowlist: string): string[] {
     // Implement/review children run on claude-opus-5, whose API rejects some
     // tool-schema keywords this extension strips.
     join(agentDir, "extensions", "anthropic-tool-schema-compat", "index.ts"),
+    // ~/.pi/agent is a symlink into dotfiles, and pi dedupes context files by
+    // raw path, so a child working in dotfiles would load AGENTS.md twice.
+    join(agentDir, "extensions", "context-dedupe", "index.ts"),
   ];
   // Re-registers `bash` so `cmd &` returns instead of hanging on the pipe.
   if (toolAllowlist.split(",").includes("bash")) {
     paths.push(join(npm, "pi-bash-bg", "dist", "index.js"));
   }
   return paths;
+}
+
+/**
+ * Whether a child can launch without pi's skills catalog (~5k tokens on every
+ * call). Skills the orchestrator selects are inlined in the kickoff, so a
+ * restricted child loses nothing. Kept when the profile sends `/skill:` prompts
+ * (those need discovery), for unrestricted spawns (they replay the parent), and
+ * for containers (CONTAINER_CHILD_FLAGS already carries --no-skills).
+ */
+function shouldDropSkillCatalog(opts: {
+  toolAllowlist: string | null;
+  profileSkills: string | undefined;
+  sandbox: boolean;
+}): boolean {
+  if (!opts.toolAllowlist || opts.sandbox) return false;
+  return !opts.profileSkills?.trim();
 }
 
 function applySandboxToParts(
@@ -1337,6 +1366,7 @@ function applySandboxToParts(
   if (loadout.toolAllowlist) {
     parts.push("--no-extensions");
     parts.push("--tools", shellEscape(loadout.toolAllowlist));
+    if (loadout.noSkills) parts.push("--no-skills");
 
     const extPaths = new Set<string>();
     for (const extPath of getChildBaseExtensionPaths(loadout.toolAllowlist)) {
@@ -1729,6 +1759,7 @@ export const __test__ = {
   resolveEffectiveInteractive,
   buildSubagentToolAllowlist,
   applySandboxToParts,
+  shouldDropSkillCatalog,
   buildPiPromptArgs,
   formatWidgetRightLabel,
   observeRunningSubagent,
@@ -2055,6 +2086,11 @@ async function launchSubagent(
   const loadout: SubagentLoadout = {
     agent: params.agent ?? null,
     toolAllowlist,
+    noSkills: shouldDropSkillCatalog({
+      toolAllowlist,
+      profileSkills: effectiveSkills,
+      sandbox: Boolean(sandbox),
+    }),
     model: effectiveModel ?? null,
     thinking: effectiveThinking ?? null,
     systemPromptMode: systemPromptMode ?? null,
@@ -2120,6 +2156,15 @@ async function launchSubagent(
   envParts.push(`PI_SUBAGENT_ID=${shellEscape(id)}`);
   envParts.push(`PI_SUBAGENT_ACTIVITY_FILE=${shellEscape(activityFile)}`);
   envParts.push(`PI_SUBAGENT_SURFACE=${shellEscape(surface)}`);
+  // Test coordinator routing: requests go to the top-level inbox, results
+  // come back down the reply chain. A container child cannot reach host files.
+  if (!sandbox) {
+    for (const [key, value] of Object.entries(
+      testCoordination?.envForChild() ?? {},
+    )) {
+      envParts.push(`${key}=${shellEscape(value)}`);
+    }
+  }
   const envPrefix = envParts.join(" ") + " ";
 
   // Pass task and skill prompts to the sub-agent.
@@ -2676,6 +2721,22 @@ async function watchSubagent(
 
 export default function subagentsExtension(pi: ExtensionAPI) {
   latestPi = pi;
+  testCoordination = installTestCoordination(pi, {
+    configPaths: [
+      join(SUBAGENTS_DIR, "config.json"),
+      join(SUBAGENTS_DIR, "config.json.example"),
+    ],
+    skillPath: join(
+      SUBAGENTS_DIR,
+      "..",
+      "..",
+      "skills",
+      "test-conflicts",
+      "SKILL.md",
+    ),
+    depth: currentSubagentDepth(),
+    onChange: () => updateWidget(),
+  });
   // Host external rows (see "External rows" above). Re-render now, then keep
   // ticking while any row is visible; updateWidget stops the timer once empty.
   const refreshExternalRows = () => {
@@ -2746,6 +2807,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       RETRY_GUIDANCE +
       " " +
       "Pass skills when the task needs specialized guidance, for example principles for an architecture choice or typescript-best-practices for TypeScript edits. Use { name, scope: 'global' | 'local' } to choose a skill source. " +
+      "Choose the model per task. Building profiles (implement, general, worker, review, audit) default to Opus 5.5; read-only profiles (explore, research, scout, locator) default to Sonnet 5.5. " +
+      "Downgrade to anthropic/claude-sonnet-5-5 (about half the cost) when the task is well-specified, mechanical, or guarded by tests; upgrade a read-only profile to anthropic/claude-opus-5-5 when it needs deep reasoning (root cause, architecture tradeoffs). " +
       "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
       "DO NOT fabricate, assume, or summarize results after calling this tool. " +
       "After spawning, either end your turn immediately, or work on other independent tasks (including spawning more subagents in parallel). The harness will wake you with the result when it is ready.",
@@ -2858,7 +2921,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       }
       let skillBlock = "";
       try {
-        skillBlock = renderSkillBlocks(selectedSkills.skills);
+        // Every selected skill is delivered; past the budget they are
+        // listed by path instead of inlined (audit F8: 13-skill kickoffs).
+        skillBlock = renderSkillBlocksBudgeted(selectedSkills.skills).text;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return {
@@ -2987,6 +3052,10 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         if (reservedName) reservedNames.delete(reservedName);
       }
 
+      // Started now, awaited at the return: the fetch overlaps the launch and
+      // is cached + time-boxed, so it never delays a spawn by more than ~2s.
+      const paceNote = getUsagePaceNote(getAgentConfigDir());
+
       // Persist name → session so subagent_message({ name }) can resume this
       // subagent after it finishes (and after a pi restart). Done at launch,
       // not completion, so the handle exists even if the parent dies mid-run.
@@ -3059,7 +3128,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           );
         });
 
-      // Return immediately
+      // Return immediately (the pace note is cached or time-boxed).
+      const pace = await paceNote;
       return {
         content: [
           {
@@ -3069,7 +3139,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
               (sandbox ? `Sandbox: ${describeSandbox(sandbox)}. ` : "") +
               `Do NOT generate or assume any results — you have no idea what the sub-agent will do or produce. ` +
               `The results will be delivered to you automatically as a steer message when the sub-agent finishes. ` +
-              `Until then, move on to other work or tell the user you're waiting.`,
+              `Until then, move on to other work or tell the user you're waiting.` +
+              (pace ? `\n\n${pace}` : ""),
           },
         ],
         details: {

@@ -63,3 +63,6 @@ extensions/*.off
 pi-minimal-footer/
 mcp-last-seen-version.json
 mcp-project-approvals.json
+auth.json.*
+# /idle heartbeats (extensions/idle), one file per running pi
+state/

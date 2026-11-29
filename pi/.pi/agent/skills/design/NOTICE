@@ -31,3 +31,17 @@ default, stagger by context).
    434b7f913646, command.md, frontmatter removed). The compliance-audit
    workflow follows Vercel's web-design-guidelines skill. MIT License,
    Copyright (c) 2025 Vercel Labs. See LICENSE-vercel.
+
+5. references/review-rendered.md, scripts/audit.js and scripts/motion.js
+   are original. The review procedure adapts ideas, not text, from two
+   sources; no wording or code was copied from either:
+   - Impeccable's critique skill by Paul Bakaus
+     (https://github.com/pbakaus/impeccable, commit
+     b49177d32788f2dc585c42831d845dacf1ebed2c): visual assessment isolated
+     from other evidence, a specificity verdict before other judgments, and
+     a degraded banner when isolation is not possible.
+     Apache License 2.0. See LICENSE-impeccable.
+   - OneRedOak's claude-code-workflows design-review workflow
+     (https://github.com/OneRedOak/claude-code-workflows): the viewport
+     matrix, Blocker/High/Medium/Nit triage, and describing problems
+     before prescribing fixes. MIT License.

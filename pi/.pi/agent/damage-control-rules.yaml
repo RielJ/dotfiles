@@ -37,11 +37,11 @@ bashToolPatterns:
   - pattern: '\bgit\s+push\s+(-[^\s]*)*-f\b'
     reason: git push -f is forbidden — never force-push
     hard: true
-  - pattern: '\bgit\s+commit\s+.*--amend\b'
+  - pattern: '\bgit\s+(-C\s+\S+\s+)?commit\s+.*--amend\b'
     reason: git commit --amend is forbidden on pushed commits — make a new commit instead
     hard: true
-  - pattern: '(^|[;&(]|&&|\|\|)\s*git\s+(-C\s+\S+\s+)?(commit|push)(\s|$)'
-    reason: git commit / git push only when the user asked (AGENTS.md)
+  - pattern: '(^|[;&(]|&&|\|\|)\s*git\s+(-C\s+\S+\s+)?push(\s|$)'
+    reason: git push only when the user asked (AGENTS.md)
   - pattern: '\bgit\s+stash\s+clear\b'
     reason: git stash clear (deletes ALL stashes)
   - pattern: '\bgit\s+reflog\s+expire\b'

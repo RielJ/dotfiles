@@ -1,0 +1,14 @@
+{
+  "name": "pi-idle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "/idle: list pi instances on this machine and close idle ones with SIGTERM",
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "list": "node list-cli.ts"
+  }
+}

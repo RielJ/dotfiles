@@ -1,19 +1,21 @@
 {
-	"name": "pi-extensions",
-	"private": true,
-	"type": "module",
-	"scripts": {
-		"check": "oxlint --fix && oxfmt && tsc --noEmit"
-	},
-	"dependencies": {
-		"@earendil-works/pi-coding-agent": "*"
-	},
-	"devDependencies": {
-		"@earendil-works/pi-ai": "*",
-		"@earendil-works/pi-tui": "*",
-		"@sinclair/typebox": "*",
-		"oxfmt": "0.79.0",
-		"oxlint": "1.94.0",
-		"typescript": "^5.0.0"
-	}
+  "name": "pi-extensions",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "oxlint --fix && oxfmt && tsc --noEmit",
+    "budget": "bun scripts/prompt-budget.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-tui": "*",
+    "@sinclair/typebox": "*",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.94.0",
+    "typescript": "^5.0.0"
+  }
 }

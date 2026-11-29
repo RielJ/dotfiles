@@ -6,6 +6,7 @@
       "name": "pi-extensions",
       "dependencies": {
         "@earendil-works/pi-coding-agent": "*",
+        "yaml": "2.9.0",
       },
       "devDependencies": {
         "@earendil-works/pi-ai": "*",

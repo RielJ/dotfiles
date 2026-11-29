@@ -27,6 +27,8 @@ import { Type } from "@sinclair/typebox";
 
 import { createSubagentActivityRecorder } from "./activity.ts";
 import { resolveAgentEndAction, writeTurnSignal } from "./keep-alive.ts";
+import { readGuardEnabled, readGuardVerdict } from "./read-guard.ts";
+import { installTestClient } from "./test-coordinator/child.ts";
 
 export function shouldMarkUserTookOver(agentStarted: boolean): boolean {
   return agentStarted;
@@ -141,6 +143,8 @@ export default function (pi: ExtensionAPI) {
     runningChildId: process.env.PI_SUBAGENT_ID,
     activityFile: process.env.PI_SUBAGENT_ACTIVITY_FILE,
   });
+  // request_test, result delivery, and the conflicting-test bash block.
+  const testClient = installTestClient(pi);
 
   function renderWidget(ctx: { ui: { setWidget: Function } }, _theme: any) {
     ctx.ui.setWidget(
@@ -256,13 +260,16 @@ export default function (pi: ExtensionAPI) {
     //  - runningChildrenCount(): this subagent spawned its own children and is
     //    waiting for their results (delivered as steered turns). Exiting now
     //    would strand those children and drop their results.
+    //  - testClient.pendingCount(): a request_test result is still due; it
+    //    arrives as a follow-up and starts the next turn.
     // In both cases the session parks as `waiting` and resumes when the next
     // turn lands.
     const action = resolveAgentEndAction({
       autoExit,
       keepAlive,
       awaitingAnswer,
-      pendingChildren: runningChildrenCount() > 0,
+      pendingChildren:
+        runningChildrenCount() > 0 || testClient.pendingCount() > 0,
       turnCompleted: shouldAutoExitOnAgentEnd(userTookOver, messages),
     });
 
@@ -356,8 +363,20 @@ export default function (pi: ExtensionAPI) {
     );
   });
 
+  // Steer bash file reads to `read` and script edits to `edit` (audit F3).
+  const readGuardDepth =
+    Number.parseInt(process.env.PI_SUBAGENT_DEPTH ?? "0", 10) || 0;
+  const readGuardOn = readGuardEnabled();
   pi.on("tool_call", (event) => {
     recorder.toolCall((event as any).toolCallId, (event as any).toolName);
+    if ((event as any).toolName !== "bash") return undefined;
+    const command = (event as any).input?.command;
+    if (typeof command !== "string") return undefined;
+    const verdict = readGuardVerdict(command, {
+      depth: readGuardDepth,
+      enabled: readGuardOn,
+    });
+    return verdict.block ? { block: true, reason: verdict.reason } : undefined;
   });
 
   pi.on("tool_execution_update", (event) => {

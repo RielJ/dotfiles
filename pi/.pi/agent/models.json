@@ -25,6 +25,12 @@
         },
         "gpt-6.1-terra": {
           "contextWindow": 200000
+        },
+        "gpt-6.2-astra": {
+          "contextWindow": 200000
+        },
+        "gpt-6.2-sol": {
+          "contextWindow": 200000
         }
       }
     },
@@ -51,6 +57,24 @@
         "claude-fable-5": {
           "contextWindow": 200000,
           "maxTokens": 64000
+        },
+        "claude-fable-5-1": {
+          "contextWindow": 200000
+        },
+        "claude-fable-5-2": {
+          "contextWindow": 200000
+        },
+        "claude-haiku-5-5": {
+          "contextWindow": 200000
+        },
+        "claude-opus-4-7": {
+          "contextWindow": 200000
+        },
+        "claude-sonnet-4-6": {
+          "contextWindow": 200000
+        },
+        "claude-sonnet-5": {
+          "contextWindow": 200000
         }
       }
     },
@@ -60,6 +84,24 @@
         "glm-5.2": {
           "contextWindow": 200000,
           "maxTokens": 64000
+        },
+        "glm-4.7": {
+          "contextWindow": 200000
+        },
+        "glm-5.2-highspeed": {
+          "contextWindow": 200000
+        },
+        "glm-5.3": {
+          "contextWindow": 200000
+        },
+        "glm-5.3-flash": {
+          "contextWindow": 200000
+        },
+        "glm-5.3-highspeed": {
+          "contextWindow": 200000
+        },
+        "glm-5.4": {
+          "contextWindow": 200000
         }
       }
     }

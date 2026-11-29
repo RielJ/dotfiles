@@ -98,6 +98,11 @@ export interface SubagentLoadout {
   agent: string | null;
   /** The `--tools` allowlist string, or null when the spawn was unrestricted. */
   toolAllowlist: string | null;
+  /**
+   * Launch with `--no-skills` (no skills catalog in the system prompt).
+   * Absent in loadouts written before the flag existed: resume keeps them as-is.
+   */
+  noSkills?: boolean;
   /** Model id (without thinking suffix), or null to use the session default. */
   model: string | null;
   /** Thinking level appended to the model as `model:level`, or null. */
