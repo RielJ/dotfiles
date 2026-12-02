@@ -54,7 +54,6 @@ Declared in `settings.json` under `packages`.
 | `pi-mcp-adapter` | MCP server bridge |
 | `@sting8k/pi-vcc` | Session recall across compaction |
 | `@tintinweb/pi-tasks` | Task list and subagent execution |
-| `@llblab/pi-telegram` | Telegram bridge — remote approval surface |
 | `pi-agent-browser-native` | Browser automation |
 | `pi-vim` | Vim keybindings |
 | `@juicesharp/rpiv-ask-user-question` | Structured user questions |

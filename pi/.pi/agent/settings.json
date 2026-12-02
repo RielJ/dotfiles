@@ -40,7 +40,6 @@
     "npm:pi-vim",
     "npm:@juicesharp/rpiv-ask-user-question",
     "npm:pi-lens",
-    "npm:@llblab/pi-telegram",
     "../../personal/contribs/pi-agent-browser-native",
     "npm:pi-btw@0.8.1"
   ],
@@ -57,7 +56,6 @@
     "{\"source\":\"npm:@tmustier/pi-tab-status\",\"scope\":\"user\"}": "0.1.6",
     "{\"source\":\"npm:pi-bash-bg\",\"scope\":\"user\"}": "0.1.1",
     "{\"source\":\"npm:pi-tool-display\",\"scope\":\"user\"}": "0.5.0",
-    "{\"source\":\"npm:@llblab/pi-telegram\",\"scope\":\"user\"}": "0.60.1",
     "{\"source\":\"../../personal/contribs/pi-agent-browser-native\",\"scope\":\"user\"}": "0.7.1"
   }
 }

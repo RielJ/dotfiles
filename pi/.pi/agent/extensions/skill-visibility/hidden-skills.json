@@ -1,5 +1,5 @@
 {
-  "$comment": "Skills left out of the model's skills catalog (still loadable with /skill:name). Picked from 60 days of session logs: never used, or used at most twice. Keep safety triggers (shell-safety, extension-security-audit, writing-for-agents, telegram-bridge) visible. Re-audit before adding a frequently used skill.",
+  "$comment": "Skills left out of the model's skills catalog (still loadable with /skill:name). Picked from 60 days of session logs: never used, or used at most twice. Keep safety triggers (shell-safety, extension-security-audit, writing-for-agents) visible. Re-audit before adding a frequently used skill.",
   "hidden": [
     "agent-recovery-testing",
     "agent-tool-design",
