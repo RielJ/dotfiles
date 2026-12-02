@@ -44,12 +44,15 @@ return {
       -- Languages where the treesitter indentexpr should NOT be used.
       -- Neovim's runtime indent scripts handle JS/TS more reliably than the
       -- experimental treesitter indenter, including LeetCode scratch buffers.
+      -- SQL's indents query only matches complete statements, so an unclosed
+      -- `CREATE TABLE t (` or `IN (` indents the next line to column 0.
       local indent_disabled = {
         javascript = true,
         typescript = true,
         tsx = true,
         yaml = true,
         python = true,
+        sql = true,
       }
 
       -- Detect buffers flagged as "big file" by whatever bigfile plugin is in use.
