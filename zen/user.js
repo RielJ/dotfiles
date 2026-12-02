@@ -32,3 +32,8 @@ user_pref("network.http.max-connections", 1800);                // default 900
 user_pref("network.http.max-persistent-connections-per-server", 10); // default 6
 user_pref("network.http.request.max-start-delay", 5);           // default 10
 user_pref("network.dnsCacheExpiration", 3600);                  // 1 h; default 60 s
+
+// ProMotion: Zen renders at 60 fps on 120 Hz MacBook displays, which makes WebGL and scrolling
+// feel slower than Chromium. Forcing 120 fixed it in older builds (zen-browser/desktop#12678);
+// still open for 1.24+ in #16697. Remove if about:support "Target Frame Rate" ignores it.
+user_pref("layout.frame_rate", 120);
