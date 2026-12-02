@@ -1,0 +1,28 @@
+Third-party notice for the hallmark skill.
+
+Vendored from https://github.com/Nutlope/hallmark at commit 04977e1
+(2026-11-11), directory skills/hallmark. MIT License; see LICENSE.
+
+Copied: SKILL.md, LICENSE, references/ (including theme pictures), scripts/.
+Not copied:
+- scripts/install.mjs, scripts/install-hook.mjs, and scripts/lint-hook.mjs.
+  They write into ~/.claude, ~/.agents, ~/.codex, and ~/.config/opencode.
+  references/flow.md still mentions install-hook.mjs; that step does not
+  apply in pi. Run sloplint directly instead.
+- scripts/fixtures/ and scripts/*.test.mjs (upstream's installer also skips
+  fixtures). refcheck.mjs needs fixtures for its exemplar check.
+- agents/openai.yaml (Codex-only metadata).
+
+Local changes:
+- SKILL.md frontmatter adds `disable-model-invocation: true`. The skill is
+  left out of the model's catalog and loads only through /skill:hallmark.
+
+Security review (2026-11-30): scripts use Node built-ins only. Network
+access is limited to two opt-in commands: `theme.mjs photos --save`
+downloads from upload.wikimedia.org, and `imagegen.mjs` calls the Together AI
+API when TOGETHER_API_KEY is set. The render tier (sloplint --render,
+capture.mjs, picture.mjs) needs puppeteer-core and Chrome; without them it
+reports that the tier was skipped.
+
+To update: clone upstream, repeat the copy above, re-apply the frontmatter
+line, and re-run the review before replacing this directory.

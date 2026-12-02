@@ -32,6 +32,8 @@
     "**/*.css",
     "**/*.scss",
     "**/*.html",
-    "**/*.vue"
+    "**/*.vue",
+    "skills/ffmpeg-skill/**",
+    "skills/hallmark/**"
   ]
 }

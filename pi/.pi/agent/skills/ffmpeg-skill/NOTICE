@@ -1,0 +1,22 @@
+Third-party notice for the ffmpeg-skill skill.
+
+Vendored from https://github.com/kajisho5/ffmpeg-skill at commit 6337b6e
+(2026-11-30). MIT License; see LICENSE.
+
+Copied: SKILL.md, LICENSE, references/, scripts/, templates/.
+Not copied: the npx installer (bin/), MCP server (mcp/), tests, docs, site,
+assets, benchmarks, and evals.
+
+Local changes:
+- SKILL.md frontmatter adds `disable-model-invocation: true`. The skill is
+  left out of the model's catalog and loads only through /skill:ffmpeg-skill.
+
+Security review (2026-11-30): scripts use the Python standard library and
+call only ffmpeg, ffprobe, and fc-match. No network access. The usage log is
+off unless FFMPEG_SKILL_USAGE_LOG is set. Speech-to-text backends
+(whisper.cpp, faster-whisper, parakeet) are optional; install one only when
+captions from speech are needed, and note that some download models on
+first run.
+
+To update: clone upstream, repeat the copy above, re-apply the frontmatter
+line, and re-run the review before replacing this directory.

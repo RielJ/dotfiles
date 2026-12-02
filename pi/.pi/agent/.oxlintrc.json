@@ -17,6 +17,8 @@
     "**/sessions/**",
     "**/*.off/**",
     "git/**",
-    "npm/**"
+    "npm/**",
+    "skills/ffmpeg-skill/**",
+    "skills/hallmark/**"
   ]
 }
