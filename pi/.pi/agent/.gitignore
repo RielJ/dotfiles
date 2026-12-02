@@ -66,3 +66,10 @@ mcp-project-approvals.json
 auth.json.*
 # /idle heartbeats (extensions/idle), one file per running pi
 state/
+
+# pi self-managed launcher and releases
+bin/
+install/
+
+# Python bytecode from skill scripts
+__pycache__/
