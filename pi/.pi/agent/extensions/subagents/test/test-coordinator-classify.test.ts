@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   classifyChain,
   isLongRunning,
+  isTestChain,
   patternMatches,
   scriptsHash,
   testKey,
@@ -26,6 +27,7 @@ import {
   tokenize,
 } from "../test-coordinator/resolve.ts";
 import {
+  EMPTY_RULES,
   mergeRules,
   parseTestRules,
   type TestRules,
@@ -366,4 +368,35 @@ describe("classifier", () => {
     assert.equal(isLongRunning(unit, rules, undefined), false);
     assert.equal(isLongRunning(unit, rules, 120_000), true);
   });
+});
+
+describe("isTestChain defaults", () => {
+  // An empty dir: nothing resolves, so only the runner patterns decide.
+  const dir = tmpdir();
+  const isTest = (command: string) =>
+    isTestChain(resolveCommand(command, dir), EMPTY_RULES);
+
+  for (const command of [
+    "uv run pytest -x",
+    "python -m pytest",
+    "python3 -m pytest tests",
+    "just ci",
+    "make test",
+    "make -C frontend test",
+    "make test-backend",
+    "make test:unit",
+    "make e2e",
+    "make ci",
+  ]) {
+    it(`counts ${command}`, () => assert.equal(isTest(command), true));
+  }
+
+  for (const command of [
+    "make testdata",
+    "make build",
+    "uv pip install pytest",
+    "just lint",
+  ]) {
+    it(`does not count ${command}`, () => assert.equal(isTest(command), false));
+  }
 });

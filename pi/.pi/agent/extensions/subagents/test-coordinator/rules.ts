@@ -60,6 +60,13 @@ type RulePresence = {
 export const DEFAULT_LONG_RUNNING_SECONDS = 60;
 export const DEFAULT_MAX_PASS_AGE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_NAME_HEURISTIC = "e2e|integration|test:all|full";
+/**
+ * Keep in sync with DEFAULT_HEAVY_COMMANDS in pi-canopy's
+ * packages/server/src/features/checks/heavy-command.ts; both share the pi-check lock.
+ * `just` recipes with a body resolve to the runner inside, so only recipes made of
+ * dependencies (`ci: check test`) need a pattern. `make` is opaque, so its test
+ * targets are listed here. `e2e` stays exact: `e2e-ui` and `e2e-report` never exit.
+ */
 export const DEFAULT_TEST_RUNNERS = [
   "vitest",
   "jest",
@@ -68,8 +75,16 @@ export const DEFAULT_TEST_RUNNERS = [
   "cypress",
   "bun test",
   "pytest",
+  "uv run pytest",
+  "python -m pytest",
+  "python3 -m pytest",
   "go test",
   "cargo test",
+  "just ci",
+  "make test",
+  "/^make\\b.*\\stest[-:]\\S/",
+  "make e2e",
+  "make ci",
 ];
 
 export const EMPTY_RULES: TestRules = {
