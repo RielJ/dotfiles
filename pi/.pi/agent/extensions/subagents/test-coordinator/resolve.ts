@@ -6,7 +6,7 @@
  * Turbo, nx and shell scripts are not followed; they mark the chain
  * `opaque` so the caller treats it as unknown.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 
 import { resolveJustRecipe } from "./just-resolve.ts";
@@ -303,6 +303,124 @@ export function scriptInvocation(
   return null;
 }
 
+/**
+ * Flags that move a package manager into another package before it runs:
+ * pnpm --filter/-F <pkg>, pnpm --dir/-C <dir>, npm --prefix <dir>, yarn --cwd <dir>.
+ * Each takes a value, either as the next word or after `=`.
+ */
+const LOCATION_FLAGS: Record<string, Record<string, "filter" | "dir">> = {
+  pnpm: { "--filter": "filter", "-F": "filter", "--dir": "dir", "-C": "dir" },
+  npm: { "--prefix": "dir", "-C": "dir" },
+  yarn: { "--cwd": "dir" },
+};
+
+type Relocated =
+  | { kind: "none" }
+  | { kind: "moved"; words: string[]; cwd: string }
+  | { kind: "unresolved" };
+
+/**
+ * Strip location flags that sit before the subcommand and return the
+ * directory they point at. A filter that is not one exact workspace package
+ * (globs, `pkg...`, several filters) is `unresolved`: the caller cannot see
+ * which scripts run, so the chain is opaque.
+ */
+export function relocate(words: string[], cwd: string): Relocated {
+  const flags = LOCATION_FLAGS[words[0]];
+  if (!flags) return { kind: "none" };
+  const rest: string[] = [words[0]];
+  let target: string | null = null;
+  let found = false;
+  let i = 1;
+  for (; i < words.length && words[i].startsWith("-"); i++) {
+    const [flag, inline] = words[i].split(/=(.*)/s, 2);
+    const kind = flags[flag];
+    if (!kind) {
+      rest.push(words[i]);
+      continue;
+    }
+    const value = inline ?? words[++i];
+    if (value === undefined || found) return { kind: "unresolved" };
+    found = true;
+    target =
+      kind === "dir" ? resolvePath(cwd, value) : resolveFilter(value, cwd);
+  }
+  if (!found) return { kind: "none" };
+  if (target === null) return { kind: "unresolved" };
+  return { kind: "moved", words: [...rest, ...words.slice(i)], cwd: target };
+}
+
+function findUp(cwd: string, file: string): string | null {
+  let dir = resolvePath(cwd);
+  for (;;) {
+    if (existsSync(join(dir, file))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/** `--filter` value → package directory, or null when it is not one exact package. */
+function resolveFilter(selector: string, cwd: string): string | null {
+  if (selector.startsWith(".") || selector.startsWith("/")) {
+    if (/[*{}[\]]|\.\.\.$/.test(selector)) return null;
+    const dir = resolvePath(cwd, selector);
+    return existsSync(join(dir, "package.json")) ? dir : null;
+  }
+  if (/[*{}[\]^!]|\.\.\./.test(selector)) return null;
+  const root = findUp(cwd, "pnpm-workspace.yaml");
+  if (!root) return null;
+  for (const dir of workspaceDirs(root)) {
+    if (packageName(join(dir, "package.json")) === selector) return dir;
+  }
+  return null;
+}
+
+function packageName(packageJson: string): string | null {
+  try {
+    const doc: unknown = JSON.parse(readFileSync(packageJson, "utf8"));
+    const name = (doc as { name?: unknown } | null)?.name;
+    return typeof name === "string" ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Directories listed under `packages:` in pnpm-workspace.yaml; `dir/*` expands one level. */
+function workspaceDirs(root: string): string[] {
+  let text: string;
+  try {
+    text = readFileSync(join(root, "pnpm-workspace.yaml"), "utf8");
+  } catch {
+    return [];
+  }
+  const dirs: string[] = [root];
+  let inPackages = false;
+  for (const line of text.split("\n")) {
+    if (/^packages\s*:/.test(line)) {
+      inPackages = true;
+      continue;
+    }
+    if (/^\S/.test(line)) inPackages = false;
+    const m = inPackages && /^\s*-\s*['"]?([^'"#]+?)['"]?\s*(#.*)?$/.exec(line);
+    if (!m || m[1].startsWith("!")) continue;
+    const pattern = m[1].replace(/\/$/, "");
+    if (pattern.endsWith("/*")) {
+      const parent = join(root, pattern.slice(0, -2));
+      try {
+        for (const entry of readdirSync(parent, { withFileTypes: true })) {
+          if (entry.isDirectory()) dirs.push(join(parent, entry.name));
+        }
+      } catch {
+        // missing parent: nothing to add
+      }
+    } else if (!pattern.includes("*")) {
+      dirs.push(join(root, pattern));
+    }
+  }
+  return dirs;
+}
+
 const OPAQUE_HEADS = new Set(["turbo", "nx", "lerna", "make", "task"]);
 
 function isShellScript(word: string): boolean {
@@ -327,13 +445,27 @@ function walk(
   maxDepth: number,
   chain: ResolvedChain,
 ): void {
-  let cwd = startCwd;
+  let shellCwd = startCwd;
   for (const part of splitCommands(command)) {
-    const words = stripWrappers(stripRedirections(tokenize(part)));
+    let words = stripWrappers(stripRedirections(tokenize(part)));
     if (!words.length) continue;
     if (words[0] === "cd") {
-      if (words[1]) cwd = resolvePath(cwd, words[1]);
+      if (words[1]) shellCwd = resolvePath(shellCwd, words[1]);
       continue;
+    }
+    // A location flag (pnpm --filter, --dir, ...) moves only this segment;
+    // the next `&&` part still runs in the shell's cwd.
+    let cwd = shellCwd;
+    const moved = relocate(words, cwd);
+    if (moved.kind === "unresolved") {
+      chain.opaque = true;
+      chain.segments.push({ words, cwd });
+      continue;
+    }
+    if (moved.kind === "moved") {
+      words = stripWrappers(moved.words);
+      cwd = moved.cwd;
+      if (!words.length) continue;
     }
     if (words[0] === "bash" || words[0] === "sh" || words[0] === "zsh") {
       const c = words.indexOf("-c");

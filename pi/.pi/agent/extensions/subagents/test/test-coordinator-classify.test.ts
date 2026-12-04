@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -161,6 +167,40 @@ describe("resolver", () => {
     pkg({ e2e: "playwright test" }, sub);
     const chain = resolveCommand(`cd ${sub} && bash -c "pnpm e2e"`, dir);
     assert.equal(chainKey(chain), "playwright test");
+  });
+
+  it("follows package-manager location flags into another package", () => {
+    mkdirSync(join(dir, "web"));
+    pkg({});
+    writeFileSync(
+      join(dir, "web", "package.json"),
+      JSON.stringify({ name: "frontend", scripts: { e2e: "playwright test" } }),
+    );
+    writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages:\n  - 'web'\n");
+    for (const cmd of [
+      "pnpm --filter frontend e2e",
+      "pnpm -F frontend run e2e",
+      "pnpm --filter=frontend e2e",
+      "pnpm --filter ./web e2e",
+      "pnpm --dir web e2e",
+      "pnpm -C web e2e",
+      "npm --prefix web run e2e",
+      "yarn --cwd web e2e",
+      "pnpm --dir web exec playwright test",
+      "pnpm --filter frontend exec playwright test",
+    ]) {
+      const chain = resolveCommand(cmd, dir);
+      assert.equal(chainKey(chain), "playwright test", cmd);
+      assert.equal(chain.segments[0].cwd, join(dir, "web"), cmd);
+    }
+  });
+
+  it("leaves an unknown or multi-package filter unresolved and opaque", () => {
+    pkg({});
+    writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages:\n  - 'web'\n");
+    for (const cmd of ["pnpm --filter nope e2e", "pnpm --filter 'web...' e2e"]) {
+      assert.equal(resolveCommand(cmd, dir).opaque, true, cmd);
+    }
   });
 });
 
