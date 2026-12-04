@@ -58,6 +58,7 @@ export type RunOutcome = {
   /** Commit the run tested. Absent outside git or before the first commit. */
   tree?: TreeState;
   detail?: string;
+  reusedFrom?: string;
 };
 
 /**

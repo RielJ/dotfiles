@@ -21,6 +21,7 @@ import { listDrafts, readRuleLog, undoRuleChange } from "./rule-changes.ts";
 import { registerRuleTools } from "./rule-tools.ts";
 import { loadRules, resultsRoot, stateRoot } from "./rules.ts";
 import { listQueues, pruneResults } from "./store.ts";
+import { topLevelBashVerdict } from "./top-level.ts";
 import {
   renderRulesReport,
   renderTestsReport,
@@ -132,6 +133,23 @@ export function installTestCoordination(
 
   if (topLevel) {
     registerRuleTools(pi);
+
+    pi.on("tool_call", (event, ctx) => {
+      if (event.toolName !== "bash") return undefined;
+      const input = event.input as { command?: unknown; timeout?: unknown };
+      if (typeof input.command !== "string") return undefined;
+      const verdict = topLevelBashVerdict(input.command, ctx.cwd, {
+        depth: opts.depth,
+        timeoutSeconds:
+          typeof input.timeout === "number" ? input.timeout : undefined,
+        callerRef: sessionId,
+      });
+      if (verdict.action === "block") {
+        return { block: true, reason: verdict.reason };
+      }
+      if (verdict.action === "wrap") input.command = verdict.command;
+      return undefined;
+    });
 
     let locksCache: {
       at: number;

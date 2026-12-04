@@ -10,7 +10,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 
 import { repoKey } from "../../memory/store.ts";
@@ -45,8 +45,8 @@ import {
   runLogPaths,
   startRun,
 } from "./runner.ts";
+import { parsePiCheckStatus } from "./status-line.ts";
 import {
-  findReusablePass,
   type HistoryEntry,
   queuePath,
   readHistory,
@@ -55,6 +55,7 @@ import {
   writeJsonAtomic,
   writeVerdict,
 } from "./store.ts";
+import { piCheckShellCommand } from "./top-level.ts";
 
 export type TestsConfig = GateConfig & {
   defaultTimeoutMinutes: number;
@@ -313,12 +314,6 @@ export class TestCoordinator {
     });
     this.event(request, "classifying");
 
-    const pass = tree?.clean ? this.reusablePass(request, tree.head) : null;
-    if (pass) {
-      this.finish(request, this.reusedResult(request, pass), "done");
-      return { requestId: request.requestId, reused: pass.from };
-    }
-
     let superseded: string | undefined;
     const dup = this.requests.findIndex(
       (r) =>
@@ -353,54 +348,6 @@ export class TestCoordinator {
     this.track(this.classify(request, chain));
     this.persist();
     return { requestId: request.requestId, superseded };
-  }
-
-  /** A recent clean PASS of this command at `head`, unless forced or disabled. */
-  private reusablePass(
-    r: TestRequest,
-    head: string,
-  ): { entry: HistoryEntry; from: string } | null {
-    if (r.force || this.config.reusePassMs <= 0) return null;
-    if (r.repo === null || r.subdir === undefined) return null;
-    const entry = findReusablePass({
-      repo: r.repo,
-      key: r.key,
-      subdir: r.subdir,
-      head,
-      scriptsHash: r.scriptsHash,
-      setup: r.setup,
-      since: Date.now() - this.config.reusePassMs,
-    });
-    if (!entry) return null;
-    // A contention rerun is recorded as `<id>:rerun`; report the request.
-    return { entry, from: entry.requestId.replace(/:rerun$/, "") };
-  }
-
-  private reusedResult(
-    r: TestRequest,
-    pass: { entry: HistoryEntry; from: string },
-  ): TestResult {
-    const runDir = join(
-      resultsRoot(),
-      pass.from,
-      pass.entry.requestId.endsWith(":rerun") ? "rerun" : "",
-    );
-    const logPath = runLogPaths(runDir).output;
-    return {
-      requestId: r.requestId,
-      status: "passed",
-      durationMs: 0,
-      groups: pass.entry.groups,
-      exclusive: false,
-      logTail: "",
-      logPath: existsSync(logPath) ? logPath : undefined,
-      resultDir: join(resultsRoot(), r.requestId),
-      treeChanged: [],
-      detail: `reused ${pass.from} (same HEAD, clean tree)`,
-      head: pass.entry.head,
-      clean: true,
-      reusedFrom: pass.from,
-    };
   }
 
   private track(p: Promise<unknown>): void {
@@ -595,13 +542,25 @@ export class TestCoordinator {
     writeJsonAtomic(join(base, "request.json"), { ...r, events: undefined });
     const timeoutMinutes =
       r.timeoutMinutes ?? this.config.defaultTimeoutMinutes;
-    const handle = startRun({
+    const checkTimeoutMs = Math.max(1, timeoutMinutes * 60_000);
+    const command = piCheckShellCommand({
       command: r.test,
       cwd: r.cwd,
+      caller: "test-coordinator",
+      callerRef: this.sessionId,
+      label: `${r.requester}: ${r.test}`,
+      timeoutSeconds: checkTimeoutMs / 1_000,
+      force: r.force,
+      setup: r.setup,
+    });
+    const handle = startRun({
+      command,
+      cwd: r.cwd,
       dir,
-      timeoutMs: Math.max(1, timeoutMinutes * 60_000),
+      timeoutMs: checkTimeoutMs + 30_000,
       setup: r.setup,
       readyUrl: r.readyUrl,
+      env: { PI_CHECK_HOLDER: r.requestId },
       onGroup: (pgid) => recordProcessGroup(r.requestId, pgid),
     });
     this.running.set(r.requestId, handle);
@@ -624,6 +583,18 @@ export class TestCoordinator {
     } finally {
       this.running.delete(r.requestId);
       release(r.requestId);
+    }
+    const checkStatus = parsePiCheckStatus(readLogText(outcome.logPath));
+    if (checkStatus) {
+      outcome.status =
+        checkStatus.status === "timed_out"
+          ? "timed out"
+          : checkStatus.status === "failed"
+            ? "failed"
+            : "passed";
+      outcome.exitCode = checkStatus.exitCode;
+      outcome.detail = checkStatus.detail;
+      outcome.reusedFrom = checkStatus.reusedFrom;
     }
     this.activity({
       kind: "exec_end",
@@ -768,6 +739,7 @@ export class TestCoordinator {
       contention,
       head: outcome.tree?.head,
       clean: outcome.tree?.clean,
+      reusedFrom: outcome.reusedFrom,
     };
   }
 

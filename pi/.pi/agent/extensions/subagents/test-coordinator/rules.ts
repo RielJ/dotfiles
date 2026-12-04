@@ -14,13 +14,19 @@
  *     seconds: 60
  *     nameHeuristic: "e2e|integration"
  *   testRunners: ["vitest", "jest"]           # commands whose duration is recorded
+ *   reuse: true
+ *   maxPassAge: 24h
+ *   neverReuse: ["pnpm flaky"]
+ *   produces: ["tsc -b"]
+ *   keyEnv: [TEST_DATABASE_URL]
+ *   extraKeyPaths: [node_modules/.modules.yaml]
  *
  * Global rules live next to the agent config; repo rules live in
  * ~/.pi/memory/repos/<key>/test-conflicts.yaml. Both are merged.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
@@ -37,9 +43,22 @@ export type TestRules = {
   contention: ContentionRule[];
   longRunning: { seconds: number; nameHeuristic: RegExp };
   testRunners: string[];
+  reuse: boolean;
+  maxPassAgeMs: number;
+  neverReuse: string[];
+  produces: string[];
+  keyEnv: string[];
+  extraKeyPaths: string[];
+};
+
+type RulePresence = {
+  longRunning: boolean;
+  reuse: boolean;
+  maxPassAge: boolean;
 };
 
 export const DEFAULT_LONG_RUNNING_SECONDS = 60;
+export const DEFAULT_MAX_PASS_AGE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_NAME_HEURISTIC = "e2e|integration|test:all|full";
 export const DEFAULT_TEST_RUNNERS = [
   "vitest",
@@ -62,6 +81,12 @@ export const EMPTY_RULES: TestRules = {
     nameHeuristic: new RegExp(DEFAULT_NAME_HEURISTIC, "i"),
   },
   testRunners: DEFAULT_TEST_RUNNERS,
+  reuse: true,
+  maxPassAgeMs: DEFAULT_MAX_PASS_AGE_MS,
+  neverReuse: [],
+  produces: [],
+  keyEnv: [],
+  extraKeyPaths: [],
 };
 
 const TOP_LEVEL = new Set([
@@ -70,6 +95,12 @@ const TOP_LEVEL = new Set([
   "contention",
   "longRunning",
   "testRunners",
+  "reuse",
+  "maxPassAge",
+  "neverReuse",
+  "produces",
+  "keyEnv",
+  "extraKeyPaths",
 ]);
 const GROUP_NAME = /^[a-z0-9][a-z0-9_.:-]*$/;
 
@@ -107,6 +138,68 @@ function regex(source: string, where: string): RegExp {
       `${where}: bad regex ${source}: ${(error as Error).message}`,
     );
   }
+}
+
+function durationMs(value: unknown, where: string): number {
+  if (typeof value !== "string") {
+    throw new Error(`${where} must be a duration such as 24h`);
+  }
+  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)$/.exec(value.trim());
+  if (!match) throw new Error(`${where}: invalid duration ${value}`);
+  const amount = Number(match[1]);
+  const unit = match[2];
+  const multipliers: Readonly<Record<string, number>> = {
+    ms: 1,
+    s: 1000,
+    m: 60_000,
+    h: 3_600_000,
+    d: 86_400_000,
+  };
+  const multiplier = multipliers[unit];
+  if (multiplier === undefined)
+    throw new Error(`${where}: invalid duration ${value}`);
+  const result = amount * multiplier;
+  if (!(result > 0) || !Number.isFinite(result)) {
+    throw new Error(`${where} must be positive`);
+  }
+  return result;
+}
+
+function keyEnvList(value: unknown): string[] {
+  const names = stringList(value, "keyEnv");
+  for (const name of names) {
+    if (
+      name === "TEST_SLOTS" ||
+      name.startsWith("PI_CHECK_") ||
+      name.startsWith("PI_LOCK_")
+    ) {
+      throw new Error(`keyEnv: ${name} is runtime state and cannot be keyed`);
+    }
+  }
+  return names;
+}
+
+function extraPathList(value: unknown): string[] {
+  const paths = stringList(value, "extraKeyPaths");
+  for (const path of paths) {
+    const parts = path.split(/[\\/]+/);
+    if (isAbsolute(path) || parts.includes("..")) {
+      throw new Error(
+        `extraKeyPaths: ${path} must be relative and stay inside the repo`,
+      );
+    }
+  }
+  return paths;
+}
+
+function presenceOf(text: string): RulePresence {
+  const doc: unknown = parse(text) ?? {};
+  if (!isRecord(doc)) throw new Error("rule file must be a mapping");
+  return {
+    longRunning: Object.hasOwn(doc, "longRunning"),
+    reuse: Object.hasOwn(doc, "reuse"),
+    maxPassAge: Object.hasOwn(doc, "maxPassAge"),
+  };
 }
 
 /** Parse one rule file. Unknown keys are errors so a typo cannot disable a rule. */
@@ -185,15 +278,37 @@ export function parseTestRules(text: string): TestRules {
     doc.testRunners === undefined
       ? DEFAULT_TEST_RUNNERS
       : stringList(doc.testRunners, "testRunners");
+  const reuse = doc.reuse ?? true;
+  if (typeof reuse !== "boolean") throw new Error("reuse must be a boolean");
+  const maxPassAgeMs =
+    doc.maxPassAge === undefined
+      ? DEFAULT_MAX_PASS_AGE_MS
+      : durationMs(doc.maxPassAge, "maxPassAge");
+  const neverReuse = stringList(doc.neverReuse, "neverReuse");
+  const produces = stringList(doc.produces, "produces");
+  const keyEnv = keyEnvList(doc.keyEnv);
+  const extraKeyPaths = extraPathList(doc.extraKeyPaths);
 
-  return { groups, safe, contention, longRunning, testRunners };
+  return {
+    groups,
+    safe,
+    contention,
+    longRunning,
+    testRunners,
+    reuse,
+    maxPassAgeMs,
+    neverReuse,
+    produces,
+    keyEnv,
+    extraKeyPaths,
+  };
 }
 
-/** Repo rules extend global rules; repo longRunning settings win. */
+/** Repo list settings extend global settings; explicit repo scalars win. */
 export function mergeRules(
   global: TestRules,
   repo: TestRules | null,
-  repoHasLongRunning = false,
+  repoPresence: Partial<RulePresence> = {},
 ): TestRules {
   if (!repo) return global;
   const groups: Record<string, GroupRule> = { ...global.groups };
@@ -208,12 +323,22 @@ export function mergeRules(
     groups,
     safe: [...global.safe, ...repo.safe],
     contention: [...global.contention, ...repo.contention],
-    longRunning: repoHasLongRunning ? repo.longRunning : global.longRunning,
+    longRunning: repoPresence.longRunning
+      ? repo.longRunning
+      : global.longRunning,
     testRunners: [...new Set([...global.testRunners, ...repo.testRunners])],
+    reuse: repoPresence.reuse ? repo.reuse : global.reuse,
+    maxPassAgeMs: repoPresence.maxPassAge
+      ? repo.maxPassAgeMs
+      : global.maxPassAgeMs,
+    neverReuse: [...new Set([...global.neverReuse, ...repo.neverReuse])],
+    produces: [...new Set([...global.produces, ...repo.produces])],
+    keyEnv: [...new Set([...global.keyEnv, ...repo.keyEnv])],
+    extraKeyPaths: [
+      ...new Set([...global.extraKeyPaths, ...repo.extraKeyPaths]),
+    ],
   };
 }
-
-const HAS_LONG_RUNNING = /^longRunning\s*:/m;
 
 /** Merge rules from raw file texts (null: no file), as loadRules does. Throws on a parse error. */
 export function rulesFromTexts(
@@ -225,7 +350,7 @@ export function rulesFromTexts(
   return mergeRules(
     global,
     repo,
-    repoText !== null && HAS_LONG_RUNNING.test(repoText),
+    repoText === null ? {} : presenceOf(repoText),
   );
 }
 
@@ -258,7 +383,11 @@ export function resultsRoot(): string {
   );
 }
 
-type CacheEntry = { mtimeMs: number; rules: TestRules; hasLR: boolean };
+type CacheEntry = {
+  mtimeMs: number;
+  rules: TestRules;
+  presence: RulePresence;
+};
 const lastGood = new Map<string, CacheEntry>();
 
 export type LoadedRules = { rules: TestRules; errors: string[] };
@@ -271,8 +400,8 @@ function loadFile(path: string, errors: string[]): CacheEntry | null {
   try {
     const text = readFileSync(path, "utf8");
     const rules = parseTestRules(text);
-    const hasLR = HAS_LONG_RUNNING.test(text);
-    const entry = { mtimeMs: Date.now(), rules, hasLR };
+    const presence = presenceOf(text);
+    const entry = { mtimeMs: Date.now(), rules, presence };
     lastGood.set(path, entry);
     return entry;
   } catch (error) {
@@ -289,7 +418,7 @@ export function loadRules(cwd: string): LoadedRules {
   const repoPath = repoRulesPath(cwd);
   const repo = repoPath ? loadFile(repoPath, errors) : null;
   return {
-    rules: mergeRules(global, repo?.rules ?? null, repo?.hasLR ?? false),
+    rules: mergeRules(global, repo?.rules ?? null, repo?.presence ?? {}),
     errors,
   };
 }

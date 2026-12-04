@@ -9,6 +9,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 
+import { resolveJustRecipe } from "./just-resolve.ts";
+
 export const DEFAULT_RESOLVE_DEPTH = 5;
 
 /** One concrete command: normalized words, wrappers and env assignments stripped. */
@@ -301,7 +303,7 @@ export function scriptInvocation(
   return null;
 }
 
-const OPAQUE_HEADS = new Set(["turbo", "nx", "lerna", "make", "just", "task"]);
+const OPAQUE_HEADS = new Set(["turbo", "nx", "lerna", "make", "task"]);
 
 function isShellScript(word: string): boolean {
   return /\.(sh|bash|zsh)$/.test(word) || /^\.{1,2}\//.test(word);
@@ -339,6 +341,21 @@ function walk(
         walk(words[c + 1], cwd, depth, maxDepth, chain);
         continue;
       }
+    }
+    const just = resolveJustRecipe(words, cwd);
+    if (just) {
+      if (depth >= maxDepth) {
+        chain.opaque = true;
+        chain.segments.push({ words, cwd });
+        continue;
+      }
+      chain.scripts.push({
+        name: `just:${just.name}`,
+        body: just.body,
+        packageJson: just.file,
+      });
+      walk(just.body, dirname(just.file), depth + 1, maxDepth, chain);
+      continue;
     }
     const pkg = findPackageJson(cwd);
     const scripts = pkg ? readScripts(pkg) : {};

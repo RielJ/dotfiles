@@ -42,6 +42,8 @@ contention:
   - pattern: "ProcessSingleton|profile (directory )?is (already )?in use"
   - pattern: "SingletonLock"
   - pattern: "Unable to acquire lock|\\.lock.*exists"
+  - pattern: "Test timeout of \\d+ms exceeded"
+  - pattern: "Timeout of \\d+ms exceeded"
 
 longRunning:
   seconds: 60

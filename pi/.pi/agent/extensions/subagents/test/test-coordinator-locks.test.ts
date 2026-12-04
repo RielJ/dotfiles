@@ -20,6 +20,8 @@ import {
 } from "../test-coordinator/gate.ts";
 import {
   abandon,
+  corruptRecords,
+  effectiveDeadline,
   type LockSpec,
   listLocks,
   processStartTime,
@@ -154,6 +156,43 @@ describe("locks", () => {
     assert.equal(tryAcquire(spec("next", ["browser"])).ok, true);
   });
 
+  it("reads a v1 holder and gives it the compatibility lease", () => {
+    const at = Date.now();
+    const holders = join(dir, "locks", "holders");
+    mkdirSync(holders, { recursive: true });
+    writeFileSync(
+      join(holders, "v1.json"),
+      JSON.stringify({
+        ...spec("v1", ["browser"]),
+        pid: process.pid,
+        startTime: processStartTime(process.pid),
+        at,
+      }),
+    );
+    const [record] = listLocks().holders;
+    assert.ok(record);
+    assert.equal(record.version, undefined);
+    assert.equal(effectiveDeadline(record), at + 630_000);
+  });
+
+  it("quarantines a corrupt holder instead of blocking", () => {
+    const holders = join(dir, "locks", "holders");
+    mkdirSync(holders, { recursive: true });
+    writeFileSync(join(holders, "broken.json"), "{not json");
+    assert.deepEqual(listLocks().holders, []);
+    assert.deepEqual(corruptRecords(), ["holders/corrupt-broken.json"]);
+  });
+
+  it("records blocked shared callers as waiters without blocking unrelated work", () => {
+    assert.equal(tryAcquire(spec("browser-1", ["browser"])).ok, true);
+    assert.equal(tryAcquire(spec("browser-2", ["browser"])).ok, false);
+    assert.deepEqual(
+      listLocks().waiters.map((record) => record.requestId),
+      ["browser-2"],
+    );
+    assert.equal(tryAcquire(spec("typecheck", [])).ok, true);
+  });
+
   describe("mutex", () => {
     let sleeper: ChildProcess | undefined;
     afterEach(() => sleeper?.kill("SIGKILL"));
@@ -240,10 +279,9 @@ describe("gate", () => {
     assert.equal(gateAllows(1, { ...low, freeBytes: 8 * GB }, cfg).ok, true);
   });
 
-  it("refuses when load is at or above cores * maxLoadPerCore", () => {
-    const busy = { freeBytes: 16 * GB, load1: 8, cores: 10 };
-    assert.equal(gateAllows(2, busy, cfg).ok, false);
-    assert.equal(gateAllows(2, { ...busy, load1: 7.9 }, cfg).ok, true);
+  it("ignores load average when memory remains above the floor", () => {
+    const busy = { freeBytes: 16 * GB, load1: 15, cores: 10 };
+    assert.equal(gateAllows(2, busy, cfg).ok, true);
   });
 
   it("parses vm_stat and meminfo", () => {

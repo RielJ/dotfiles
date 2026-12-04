@@ -83,12 +83,5 @@ export function gateAllows(
       reason: `free memory ${freeGb.toFixed(1)} GB < ${config.minFreeMemoryGb} GB`,
     };
   }
-  const maxLoad = config.maxLoadPerCore * snapshot.cores;
-  if (snapshot.load1 >= maxLoad) {
-    return {
-      ok: false,
-      reason: `load ${snapshot.load1.toFixed(1)} >= ${maxLoad.toFixed(1)}`,
-    };
-  }
-  return { ok: true, reason: "resources available" };
+  return { ok: true, reason: "memory available" };
 }
