@@ -12,6 +12,7 @@ Each global rule in `AGENTS.md` and what enforces it. Read this when the user co
 | Prefer `@/` alias imports | text only; no alias in pi extensions. In projects with `@/`, add oxlint `no-restricted-imports` (see `correct` skill) |
 | Subagent kickoffs carry the worker contract | `extensions/subagents/worker-contract.ts`, injected by `buildSubagentTaskMessage` (`task-prompt.test.ts`) |
 | Follow up, close, or retry a subagent with a fresh one | `subagent` / `subagent_message` / `subagent_close` tool text and failed results (`core.test.ts`) |
+| Subagents wait for a `request_test` result without polling | `extensions/subagents/test-coordinator/child.ts`: `wait_for_test` returns the result as its output; while a result is pending, `bash` with `sleep` of 5 s or more is blocked with a pointer to it (`test-coordinator-client.test.ts`) |
 | Subagents default to Opus 5.5; light tasks may pass Sonnet | profile frontmatter (`extensions/subagents/agents/*.md`) and the `subagent` tool text |
 | `/review` keeps only run-proven findings | `extensions/superpowers/_review-prompts.ts` (`review-prompts.test.ts`) |
 | Only fnm's Node on PATH | zsh `brew` wrapper unlinks Homebrew's `node` (`zsh-aliases.zsh`) |

@@ -2,7 +2,13 @@
  * Child-side test coordination, installed by subagent-done.ts in every
  * subagent:
  *   - request_test: write a request to the top-level inbox, return at once
- *   - result poller: deliver results as follow-up messages (wakes a parked child)
+ *   - wait_for_test: block until a pending result arrives and return it as the
+ *     tool output, so a child never polls with sleep
+ *   - result poller: hand results to an active wait_for_test; while a turn is
+ *     running, hold them for one; otherwise deliver them as follow-up messages
+ *     (wakes a parked child)
+ *   - sleep block: while a result is pending, `sleep N` (N >= 5) is refused
+ *     with a pointer to wait_for_test
  *   - bash block: a command whose resolved chain hits a conflict group is
  *     refused with a ready request_test call (only when a coordinator is reachable)
  *   - advice + timing: direct test runs are timed; long ones get a hint
@@ -29,6 +35,7 @@ import {
   INBOX_ENV,
   parseChain,
   takeResults,
+  type WireResult,
   writeRequest,
 } from "./protocol.ts";
 import { type ResolvedChain, resolveCommand } from "./resolve.ts";
@@ -38,7 +45,27 @@ import { lookupDuration, recordRun } from "./store.ts";
 const RESULT_POLL_MS = 1_000;
 
 export const WAITING_RULE =
-  "While a requested test is pending, do not edit app source it exercises. You may write tests for other features, update docs, read code, or plan. The result arrives as a follow-up message; if you have nothing else to do, end your turn and wait.";
+  "While a requested test is pending, do not edit app source it exercises. You may write tests for other features, update docs, read code, or plan. When you have nothing else to do, call wait_for_test: it blocks until the result is in and returns it. Never poll with sleep.";
+
+const WAIT_DEFAULT_MINUTES = 30;
+const WAIT_MAX_MINUTES = 60;
+const SLEEP_BLOCK_SECONDS = 5;
+
+/**
+ * True when a bash command sleeps for SLEEP_BLOCK_SECONDS or more anywhere in it
+ * (`sleep 240`, `sleep 4m`, `while …; do sleep 30; done`). Short sleeps, such as
+ * a 2 s retry on a git lock, pass.
+ */
+export function isLongSleep(command: string): boolean {
+  const unit: Record<string, number> = { "": 1, s: 1, m: 60, h: 3600, d: 86400 };
+  for (const m of command.matchAll(/(?:^|[\s;&|(`])sleep\s+(\d+(?:\.\d+)?)([smhd]?)\b/g)) {
+    if (Number(m[1]) * (unit[m[2] ?? ""] ?? 1) >= SLEEP_BLOCK_SECONDS) return true;
+  }
+  return false;
+}
+
+export const SLEEP_BLOCKED_REASON =
+  "Blocked: a requested test is pending, and sleeping does not bring its result. Call wait_for_test instead: it blocks until the result is in and returns it as the tool output.";
 
 export function describeRules(rules: TestRules): string {
   const groups = Object.entries(rules.groups)
@@ -135,6 +162,23 @@ export function installTestClient(pi: ExtensionAPI): {
   const resultInbox = session ? childResultInbox(session) : undefined;
   const depth = Number.parseInt(process.env.PI_SUBAGENT_DEPTH ?? "0", 10) || 0;
   const pending = new Set<string>();
+  /** Results that arrived while a turn was running, held for wait_for_test. */
+  const held = new Map<string, WireResult>();
+  let turnActive = false;
+  type Waiter = {
+    requestId?: string;
+    resolve: (r: WireResult | undefined) => void;
+  };
+  const waiters = new Set<Waiter>();
+  const takeHeld = (requestId?: string): WireResult | undefined => {
+    for (const [id, r] of held) {
+      if (requestId === undefined || id === requestId) {
+        held.delete(id);
+        return r;
+      }
+    }
+    return undefined;
+  };
   const timed = new Map<string, Timed>();
   const initialRules = loadRules(process.cwd()).rules;
   // The top-level session that runs the coordinator: the hop delivered in-process.
@@ -148,10 +192,10 @@ export function installTestClient(pi: ExtensionAPI): {
     label: "request_test",
     description:
       "Queue a test run with the test coordinator and return at once with a request ID. Use it for tests that can conflict with other runs (browser tests and other conflict groups) and for long-running suites. " +
-      "The coordinator serializes conflicting runs across all agents and sessions, runs as many others in parallel as the machine allows, and sends the result back as a follow-up message. " +
+      "The coordinator serializes conflicting runs across all agents and sessions and runs as many others in parallel as the machine allows. Get the result with wait_for_test, or end your turn and it arrives as a follow-up message. " +
       `${describeRules(initialRules)} Fast unit tests and type checks: run them directly.`,
     promptSnippet:
-      "Queue a conflicting (e.g. browser) or long-running test with the coordinator; the result arrives later as a follow-up message.",
+      "Queue a conflicting (e.g. browser) or long-running test with the coordinator; collect the result with wait_for_test.",
     promptGuidelines: [
       "Use request_test for browser/e2e tests and any command in a conflict group; running those directly is blocked.",
       "Run fast unit tests and type checks directly; do not route them.",
@@ -235,21 +279,36 @@ export function installTestClient(pi: ExtensionAPI): {
   });
 
   if (resultInbox) {
+    const deliver = (result: WireResult) =>
+      pi.sendMessage(
+        {
+          customType: "test_result",
+          content: result.text,
+          display: true,
+          details: {
+            requestId: result.requestId,
+            forwardedFrom: result.forwardedFrom,
+          },
+        },
+        { triggerTurn: true, deliverAs: "followUp" },
+      );
     const timer = setInterval(() => {
       for (const result of takeResults(resultInbox)) {
         pending.delete(result.requestId);
-        pi.sendMessage(
-          {
-            customType: "test_result",
-            content: result.text,
-            display: true,
-            details: {
-              requestId: result.requestId,
-              forwardedFrom: result.forwardedFrom,
-            },
-          },
-          { triggerTurn: true, deliverAs: "followUp" },
+        const waiter = [...waiters].find(
+          (w) => w.requestId === undefined || w.requestId === result.requestId,
         );
+        if (waiter) {
+          waiters.delete(waiter);
+          waiter.resolve(result);
+        } else {
+          held.set(result.requestId, result);
+        }
+      }
+      // A parked child gets what nobody waited for as a follow-up, which starts its next turn.
+      if (!turnActive) {
+        for (const result of held.values()) deliver(result);
+        held.clear();
       }
       // A dead owner never answers; without this the session parks forever.
       if (pending.size && ownerGone()) {
@@ -265,16 +324,105 @@ export function installTestClient(pi: ExtensionAPI): {
           );
         }
         pending.clear();
+        for (const w of waiters) w.resolve(undefined);
+        waiters.clear();
       }
     }, RESULT_POLL_MS);
     timer.unref?.();
     pi.on("session_shutdown", () => clearInterval(timer));
   }
 
+  pi.on("agent_start", () => {
+    turnActive = true;
+  });
+  pi.on("agent_end", () => {
+    turnActive = false;
+  });
+
+  pi.registerTool({
+    name: "wait_for_test",
+    label: "wait_for_test",
+    description:
+      "Block until a test queued with request_test finishes, then return its result as this tool's output. Call it when you have nothing else to do while a test runs; never poll with sleep.",
+    promptSnippet:
+      "Wait for a request_test result; returns the result text when it is in.",
+    parameters: Type.Object({
+      requestId: Type.Optional(
+        Type.String({
+          description:
+            "The ID request_test returned. Leave out to take the first pending result.",
+        }),
+      ),
+      timeoutMinutes: Type.Optional(
+        Type.Number({
+          description: `Give up after this many minutes. Default ${WAIT_DEFAULT_MINUTES}, max ${WAIT_MAX_MINUTES}.`,
+        }),
+      ),
+    }),
+    async execute(_id, params, signal) {
+      const requestId = optionalArg(params.requestId);
+      const ready = takeHeld(requestId);
+      if (ready) return resultContent(ready);
+      const isPending =
+        requestId === undefined ? pending.size > 0 : pending.has(requestId);
+      if (!isPending) {
+        const known = [...pending].join(", ") || "none";
+        return textContent(
+          requestId === undefined
+            ? "No test results are pending."
+            : `Test ${requestId} is not pending. Pending: ${known}. Its result may already have been returned.`,
+        );
+      }
+      const minutes = Math.min(
+        Math.max(params.timeoutMinutes ?? WAIT_DEFAULT_MINUTES, 0.01),
+        WAIT_MAX_MINUTES,
+      );
+      const result = await new Promise<WireResult | undefined | "timeout" | "aborted">(
+        (resolve) => {
+          const waiter: Waiter = {
+            requestId,
+            resolve: (r) => {
+              clearTimeout(timeout);
+              signal?.removeEventListener("abort", onAbort);
+              resolve(r);
+            },
+          };
+          const timeout = setTimeout(() => {
+            waiters.delete(waiter);
+            signal?.removeEventListener("abort", onAbort);
+            resolve("timeout");
+          }, minutes * 60_000);
+          const onAbort = () => {
+            waiters.delete(waiter);
+            clearTimeout(timeout);
+            resolve("aborted");
+          };
+          signal?.addEventListener("abort", onAbort, { once: true });
+          waiters.add(waiter);
+        },
+      );
+      if (result === "aborted") return textContent("Wait cancelled.");
+      if (result === "timeout") {
+        return textContent(
+          `No result after ${minutes} min; the test is still queued or running. Call wait_for_test again, or end your turn and the result arrives as a follow-up message.`,
+        );
+      }
+      if (result === undefined) {
+        return textContent(
+          "The test coordinator's session ended before the test finished, so no result will come. Rerun it directly, or ask the orchestrator.",
+        );
+      }
+      return resultContent(result);
+    },
+  });
+
   pi.on("tool_call", (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
     const command = (event.input as { command?: unknown }).command;
     if (typeof command !== "string") return undefined;
+    if (pending.size + held.size > 0 && isLongSleep(command)) {
+      return { block: true, reason: SLEEP_BLOCKED_REASON };
+    }
     let verdict: ReturnType<typeof bashVerdict>;
     try {
       verdict = bashVerdict(command, ctx.cwd, {
@@ -335,5 +483,16 @@ export function installTestClient(pi: ExtensionAPI): {
     };
   });
 
-  return { pendingCount: () => pending.size };
+  return { pendingCount: () => pending.size + held.size };
+}
+
+function textContent(text: string) {
+  return { content: [{ type: "text" as const, text }], details: {} };
+}
+
+function resultContent(result: WireResult) {
+  return {
+    content: [{ type: "text" as const, text: result.text }],
+    details: { requestId: result.requestId, forwardedFrom: result.forwardedFrom },
+  };
 }
