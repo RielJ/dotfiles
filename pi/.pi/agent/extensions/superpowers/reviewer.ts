@@ -18,8 +18,8 @@ import type {
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "@sinclair/typebox";
 
-import { parseWaitFlag, shouldRunAsync } from "./_async.js";
-import { type LiveRun, RunTracker } from "./_background.js";
+import { parseWaitFlag, shouldRunAsync } from "./_async.ts";
+import { type LiveRun, RunTracker } from "./_background.ts";
 import {
   buildSynthesisMessage,
   parseSoloFlag,
@@ -27,14 +27,14 @@ import {
   REVIEWER_PROMPT_A,
   REVIEWER_PROMPT_B,
   type ReviewResult,
-} from "./_review-prompts.js";
+} from "./_review-prompts.ts";
 import {
   extractConversationContext,
   MODELS,
   resolveTaskContext,
   runAgent,
   runExploration,
-} from "./_shared.js";
+} from "./_shared.ts";
 import {
   addMember,
   createRun,
@@ -46,7 +46,7 @@ import {
   runFollowup,
   saveRun,
   settleOutput,
-} from "./multirun.js";
+} from "./multirun.ts";
 
 // ── Module Metadata ─────────────────────────────────────────────────
 

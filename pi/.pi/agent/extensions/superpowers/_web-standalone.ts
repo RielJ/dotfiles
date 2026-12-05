@@ -7,7 +7,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { init } from "./web-search.js";
+import { init } from "./web-search.ts";
 
 export default function webSearchStandalone(pi: ExtensionAPI): void {
   init(pi, () => true);

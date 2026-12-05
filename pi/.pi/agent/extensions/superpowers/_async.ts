@@ -4,7 +4,7 @@
  * Kept free of runtime imports (type imports only) so `node --test` can load
  * this file directly without Pi's module resolution.
  */
-import type { MultiRun, RunKind } from "./multirun.js";
+import type { MultiRun, RunKind } from "./multirun.ts";
 
 /** Nesting depth set by the subagents extension; 0 in a top-level session. */
 export function subagentDepth(env: NodeJS.ProcessEnv = process.env): number {

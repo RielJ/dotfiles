@@ -11,10 +11,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-// _shared.ts imports siblings as "./x.js"; register the .ts resolver before loading it.
-await import("./_resolve-ts.ts");
-const { runAgent } = await import("../_shared.ts");
-const { settleOutput } = await import("../multirun.ts");
+import { runAgent } from "../_shared.ts";
+import { settleOutput } from "../multirun.ts";
 
 // A fake `pi` on PATH. FAKE_PI_MODE picks its behaviour:
 //   stream:<ms>  emit a delta every 50 ms for <ms>, then a final message, exit 0

@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "check": "oxlint --fix && oxfmt && tsc --noEmit",
-    "budget": "bun scripts/prompt-budget.ts"
+    "budget": "bun scripts/prompt-budget.ts",
+    "test": "node scripts/run-tests.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "*",

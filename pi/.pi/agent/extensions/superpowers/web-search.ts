@@ -15,8 +15,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "@sinclair/typebox";
 
-import { readPage } from "./_web-read-core.js";
-import { searchWeb } from "./_web-search-core.js";
+import { readPage } from "./_web-read-core.ts";
+import { searchWeb } from "./_web-search-core.ts";
 
 // ── Module Metadata ─────────────────────────────────────────────────
 

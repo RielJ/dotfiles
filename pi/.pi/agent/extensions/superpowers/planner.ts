@@ -14,15 +14,15 @@ import type {
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "@sinclair/typebox";
 
-import { shouldRunAsync } from "./_async.js";
-import { type LiveRun, RunTracker } from "./_background.js";
+import { shouldRunAsync } from "./_async.ts";
+import { type LiveRun, RunTracker } from "./_background.ts";
 import {
   composePlannerTask,
   explorerPreContext,
   loadContextFile,
   type PlanInputs,
   parsePlanArgs,
-} from "./_plan-inputs.js";
+} from "./_plan-inputs.ts";
 import {
   type AgentResult,
   extractConversationContext,
@@ -30,7 +30,7 @@ import {
   resolveTaskContext,
   runAgent,
   runExploration,
-} from "./_shared.js";
+} from "./_shared.ts";
 import {
   addMember,
   createRun,
@@ -42,7 +42,7 @@ import {
   runFollowup,
   saveRun,
   settleOutput,
-} from "./multirun.js";
+} from "./multirun.ts";
 
 // ── Module Metadata ─────────────────────────────────────────────────
 

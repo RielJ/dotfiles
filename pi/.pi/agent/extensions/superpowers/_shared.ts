@@ -22,8 +22,8 @@ import {
   mergeToolAllowlist,
   resolveExtensions,
   type SubagentExtension,
-} from "./_subagent-extensions.js";
-import { openViewer, type ViewerTarget } from "./_tmux-viewer.js";
+} from "./_subagent-extensions.ts";
+import { openViewer, type ViewerTarget } from "./_tmux-viewer.ts";
 
 // ── Models ──────────────────────────────────────────────────────────
 

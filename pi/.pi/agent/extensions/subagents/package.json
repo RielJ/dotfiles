@@ -9,7 +9,8 @@
   },
   "scripts": {
     "test": "bun test test/*.test.ts --timeout 180000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:live": "PI_TEST_LIVE=1 bun test test/*.test.ts --timeout 180000"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "*",

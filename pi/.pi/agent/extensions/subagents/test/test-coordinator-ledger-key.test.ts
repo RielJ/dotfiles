@@ -28,6 +28,7 @@ import {
   treeOfCommit,
   UnmergedIndexError,
 } from "../test-coordinator/ledger/tree-key.ts";
+import { skipUnlessLive } from "./_live.ts";
 
 const GIT_IDENTITY = [
   "-c",
@@ -203,27 +204,31 @@ describe("treeOf", () => {
 
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-describe("treeOf timing on real repos (read-only)", () => {
-  const targets = [
-    ["dotfiles", join(homedir(), "dotfiles")],
-    ["pi-chat", join(homedir(), "personal", "projects", "pi-chat")],
-  ] as const;
-  for (const [name, cwd] of targets) {
-    it(`${name}: measures duration and leaves the repo untouched`, async (t) => {
-      if (!existsSync(join(cwd, ".git"))) {
-        t.skip(`${cwd} not present`);
-        return;
-      }
-      const countBefore = git(cwd, "count-objects", "-v");
-      const started = performance.now();
-      const tree = await treeOf({ cwd });
-      const ms = Math.round(performance.now() - started);
-      t.diagnostic(`treeOf(${name}) = ${tree} in ${ms} ms`);
-      assert.ok(isTreeSha(tree));
-      assert.equal(git(cwd, "count-objects", "-v"), countBefore);
-    });
-  }
-});
+describe(
+  "treeOf timing on real repos (read-only)",
+  { skip: skipUnlessLive },
+  () => {
+    const targets = [
+      ["dotfiles", join(homedir(), "dotfiles")],
+      ["pi-chat", join(homedir(), "personal", "projects", "pi-chat")],
+    ] as const;
+    for (const [name, cwd] of targets) {
+      it(`${name}: measures duration and leaves the repo untouched`, async (t) => {
+        if (!existsSync(join(cwd, ".git"))) {
+          t.skip(`${cwd} not present`);
+          return;
+        }
+        const countBefore = git(cwd, "count-objects", "-v");
+        const started = performance.now();
+        const tree = await treeOf({ cwd });
+        const ms = Math.round(performance.now() - started);
+        t.diagnostic(`treeOf(${name}) = ${tree} in ${ms} ms`);
+        assert.ok(isTreeSha(tree));
+        assert.equal(git(cwd, "count-objects", "-v"), countBefore);
+      });
+    }
+  },
+);
 
 // ── env key ─────────────────────────────────────────────────────────
 
