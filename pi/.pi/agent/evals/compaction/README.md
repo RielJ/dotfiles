@@ -27,6 +27,7 @@ Pi's own trigger reads the provider's usage numbers. The replay uses the pure es
 | `pi-vcc` | The installed `@sting8k/pi-vcc` compaction hook. |
 | `pi-vcc+rules[:N]` | Experiment. pi-vcc's summary plus a "Standing rules" section appended to the summary: sentences from the user's messages that match generic rule wording (`extensions/standing-rules/rules.ts`), verbatim, newest first within `N` characters (default 4000). |
 | `pi-vcc+inject[:N]` | What the live `standing-rules` extension does, using its own code: pi-vcc's summary unchanged, plus the rules from the summarized user messages injected as a message right after it. |
+| `pi-vcc+inject[:N]+progress` | `pi-vcc+inject` plus the live `progress` extension: the newest `progress_update` note that a compaction summarized away, restored right after the summary. Pair it with `--synthetic`, which adds a `synthetic-progress` case whose session saves notes before moving on. |
 
 Candidates (for example, pinning user messages) are added as new methods in `variants.ts`. A method may compact, transform the context afterwards, or both.
 

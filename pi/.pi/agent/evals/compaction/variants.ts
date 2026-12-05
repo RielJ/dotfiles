@@ -13,6 +13,10 @@ import {
   standingRules,
   withStandingRules,
 } from "../../extensions/standing-rules/inject.ts";
+import {
+  progressNote,
+  withProgressNote,
+} from "../../extensions/progress/note.ts";
 import { rulesSection } from "../../extensions/standing-rules/rules.ts";
 import type { CompactionPreparation } from "./pi-internals.ts";
 
@@ -136,14 +140,19 @@ export async function piVccVariant(
  */
 export async function piVccInjectVariant(
   budgetChars: number,
+  progress = false,
 ): Promise<Variant> {
   const base = await piVccVariant();
   return {
-    name: `pi-vcc+inject:${budgetChars}`,
+    name: `pi-vcc+inject:${budgetChars}${progress ? "+progress" : ""}`,
     compact: base.compact,
     transformContext(messages, branch) {
       const rules = standingRules(branch, budgetChars);
-      return rules ? withStandingRules(messages, rules) : messages;
+      let out = rules ? withStandingRules(messages, rules) : messages;
+      // The progress extension's own `context` handler code.
+      const note = progress ? progressNote(branch) : undefined;
+      if (note) out = withProgressNote(out, note);
+      return out;
     },
   };
 }
@@ -173,8 +182,9 @@ export async function piVccRulesVariant(budgetChars: number): Promise<Variant> {
 export async function loadVariant(name: string): Promise<Variant> {
   const rules = /^pi-vcc\+rules(?::(\d+))?$/.exec(name);
   if (rules) return piVccRulesVariant(Number(rules[1] ?? 4000));
-  const inject = /^pi-vcc\+inject(?::(\d+))?$/.exec(name);
-  if (inject) return piVccInjectVariant(Number(inject[1] ?? 4000));
+  const inject = /^pi-vcc\+inject(?::(\d+))?(\+progress)?$/.exec(name);
+  if (inject)
+    return piVccInjectVariant(Number(inject[1] ?? 4000), Boolean(inject[2]));
   switch (name) {
     case "none":
       return noneVariant;
@@ -182,7 +192,7 @@ export async function loadVariant(name: string): Promise<Variant> {
       return piVccVariant();
     default:
       throw new Error(
-        `unknown variant "${name}" (known: none, pi-vcc, pi-vcc+rules[:budgetChars], pi-vcc+inject[:budgetChars])`,
+        `unknown variant "${name}" (known: none, pi-vcc, pi-vcc+rules[:budgetChars], pi-vcc+inject[:budgetChars][+progress])`,
       );
   }
 }

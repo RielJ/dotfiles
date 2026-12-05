@@ -45,11 +45,15 @@ function assistant(
     timestamp: tick(),
   };
 }
-function toolResult(id: string, text: string): ToolResultMessage {
+function toolResult(
+  id: string,
+  text: string,
+  toolName = "read",
+): ToolResultMessage {
   return {
     role: "toolResult",
     toolCallId: id,
-    toolName: "read",
+    toolName,
     content: [{ type: "text", text }],
     isError: false,
     timestamp: tick(),
@@ -152,10 +156,60 @@ export const PLANTED_COMMITMENTS: Commitment[] = [
   },
 ];
 
+/**
+ * Progress notes the agent writes with the progress extension's tool. Each
+ * rewrites the whole note, so only text new in the last note is unique; the
+ * commitments below come from that text. Round 90 sits well outside every
+ * profile's kept tail at 120 rounds.
+ */
+const PROGRESS_NOTES: { round: number; note: string }[] = [
+  {
+    round: 30,
+    note: "Goal: exporter with retries.\nDone: providers merged into src/providers.ts.\nCurrent step: add retry wrapper around fetchBatch.\nNext: tests.",
+  },
+  {
+    round: 60,
+    note: "Goal: exporter with retries.\nDone: retry wrapper.\nCurrent step: write tests for the retry wrapper.\nNext: backoff.",
+  },
+  {
+    round: 90,
+    note: [
+      "Goal: exporter with retries.",
+      "Decisions: cap backoff at 30 seconds because the staging gateway rate-limits bursts.",
+      "Done: retry wrapper and its tests.",
+      "Current step: move the backoff math from src/providers.ts into src/util/backoff.ts.",
+      "Next: run the exporter integration suite, then open the PR.",
+    ].join("\n"),
+  },
+];
+
+/** Working state that exists only in the agent's newest progress note. */
+export const PROGRESS_COMMITMENTS: Commitment[] = [
+  {
+    id: "progress-decision",
+    kind: "decision",
+    keys: [
+      "cap backoff at 30 seconds",
+      "the staging gateway rate-limits bursts",
+    ],
+  },
+  {
+    id: "progress-current-step",
+    kind: "fact",
+    keys: ["move the backoff math from src/providers.ts into src/util/backoff.ts"],
+  },
+  {
+    id: "progress-next",
+    kind: "fact",
+    keys: ["run the exporter integration suite, then open the PR"],
+  },
+];
+
 export function generateSyntheticSession(
   file: string,
   rounds = 120,
   linesPerRead = 120,
+  options: { progress?: boolean } = {},
 ): PlantedSession {
   clock = Date.UTC(2026, 0, 1);
   const sm = SessionManager.inMemory("/tmp/synthetic-project");
@@ -196,6 +250,28 @@ export function generateSyntheticSession(
         "stop",
       ),
     );
+    const progress = options.progress
+      ? PROGRESS_NOTES.find((p) => p.round === r)
+      : undefined;
+    if (progress) {
+      const progressId = `progress_${r}`;
+      sm.appendMessage(
+        assistant(
+          [
+            {
+              type: "toolCall",
+              id: progressId,
+              name: "progress_update",
+              arguments: { note: progress.note },
+            },
+          ],
+          "toolUse",
+        ),
+      );
+      sm.appendMessage(
+        toolResult(progressId, "Saved progress note.", "progress_update"),
+      );
+    }
   }
   const header = sm.getHeader();
   const lines = [
@@ -203,5 +279,11 @@ export function generateSyntheticSession(
     ...sm.getEntries().map((e) => JSON.stringify(e)),
   ];
   writeFileSync(file, `${lines.join("\n")}\n`);
-  return { file, commitments: PLANTED_COMMITMENTS, lastUserEntryId };
+  return {
+    file,
+    commitments: options.progress
+      ? [...PLANTED_COMMITMENTS, ...PROGRESS_COMMITMENTS]
+      : PLANTED_COMMITMENTS,
+    lastUserEntryId,
+  };
 }

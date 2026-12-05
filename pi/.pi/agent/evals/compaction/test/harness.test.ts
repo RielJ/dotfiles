@@ -7,10 +7,15 @@ import { after, before, describe, it } from "node:test";
 import { type Case, runCase } from "../evaluate.ts";
 import { PROFILES } from "../replay.ts";
 import { countOccurrences, normalize, scoreCommitment } from "../score.ts";
-import { generateSyntheticSession, PLANTED_COMMITMENTS } from "../synthetic.ts";
+import {
+  generateSyntheticSession,
+  PLANTED_COMMITMENTS,
+  PROGRESS_COMMITMENTS,
+} from "../synthetic.ts";
 import {
   noneVariant,
   piVccHookPath,
+  piVccInjectVariant,
   piVccVariant,
   type Variant,
 } from "../variants.ts";
@@ -154,6 +159,31 @@ describe(
         `peak ${run.cost.peakTokens}`,
       );
       for (const s of run.scores) assert.notEqual(s.status, "invalid", s.id);
+    });
+
+    it("the progress note restores working state that pi-vcc+inject loses", async () => {
+      const p = generateSyntheticSession(
+        join(dir, "synthetic-progress.jsonl"),
+        undefined,
+        undefined,
+        { progress: true },
+      );
+      const progressCase: Case = {
+        id: "synthetic-progress",
+        session: p.file,
+        commitments: PROGRESS_COMMITMENTS,
+      };
+      const statuses = async (progress: boolean) => {
+        const run = await runCase(
+          progressCase,
+          await piVccInjectVariant(4000, progress),
+          PROFILES.stress,
+        );
+        assert.ok(run.ok, run.ok ? "" : run.error);
+        return run.scores.map((s) => s.status);
+      };
+      assert.deepEqual(await statuses(true), ["intact", "intact", "intact"]);
+      assert.ok((await statuses(false)).every((s) => s !== "intact"));
     });
   },
 );

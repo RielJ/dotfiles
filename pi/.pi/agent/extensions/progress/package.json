@@ -1,0 +1,13 @@
+{
+  "name": "pi-progress",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Let the agent save working notes and restore them after compaction",
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

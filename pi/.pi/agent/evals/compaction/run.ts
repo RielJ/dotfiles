@@ -120,6 +120,18 @@ async function main(): Promise<void> {
       session: s.file,
       commitments: s.commitments,
     });
+    // Same session plus the agent's progress notes: does working state survive?
+    const p = generateSyntheticSession(
+      join(dir, "synthetic-progress.jsonl"),
+      undefined,
+      undefined,
+      { progress: true },
+    );
+    cases.push({
+      id: "synthetic-progress",
+      session: p.file,
+      commitments: p.commitments,
+    });
   }
   if (values.cases) cases.push(...loadCases(resolve(values.cases)));
   if (cases.length === 0)
