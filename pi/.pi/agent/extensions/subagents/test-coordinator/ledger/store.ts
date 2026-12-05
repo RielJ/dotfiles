@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import type { CheckPriority } from "../lock-run.ts";
 import { resultsRoot, stateRoot } from "../rules.ts";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -60,6 +61,7 @@ export type RunRecord = {
   freeGbAtStart: number;
   logPath: string;
   orphansKilled: number;
+  priority?: CheckPriority;
 };
 
 export type LedgerReport = {
@@ -248,7 +250,8 @@ export class LedgerStore {
         load1_at_start real not null,
         free_gb_at_start real not null,
         log_path text not null,
-        orphans_killed integer not null default 0
+        orphans_killed integer not null default 0,
+        priority text
       );
       create table if not exists meta (
         key text primary key,
@@ -256,7 +259,15 @@ export class LedgerStore {
       );
     `),
     );
+    retryBusy(() => this.addRunsPriority());
     retryBusy(() => this.pruneIfDue(options.now ?? Date.now()));
+  }
+
+  /** Ledgers created before `runs.priority` existed get the column added in place. */
+  private addRunsPriority(): void {
+    const columns = this.db.prepare("PRAGMA table_info(runs)").all();
+    if (columns.some((row) => stringField(row, "name") === "priority")) return;
+    this.db.exec("alter table runs add column priority text");
   }
 
   close(): void {
@@ -338,8 +349,8 @@ export class LedgerStore {
           id, label, caller, caller_ref, cwd, argv, groups, queued_at,
           started_at, ended_at, wait_ms, exit_code, outcome, overlapped,
           rerun_of, reused_from, load1_at_start, free_gb_at_start, log_path,
-          orphans_killed
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          orphans_killed, priority
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         on conflict (id) do update set
           label=excluded.label,
           caller=excluded.caller,
@@ -359,7 +370,8 @@ export class LedgerStore {
           load1_at_start=excluded.load1_at_start,
           free_gb_at_start=excluded.free_gb_at_start,
           log_path=excluded.log_path,
-          orphans_killed=excluded.orphans_killed`,
+          orphans_killed=excluded.orphans_killed,
+          priority=excluded.priority`,
       )
       .run(
         record.id,
@@ -382,6 +394,7 @@ export class LedgerStore {
         record.freeGbAtStart,
         record.logPath,
         record.orphansKilled,
+        record.priority ?? null,
       );
   }
 

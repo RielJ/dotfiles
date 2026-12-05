@@ -201,6 +201,22 @@ describe("check pipeline", () => {
     assert.equal(count(), 1);
   });
 
+  it("records a piped failing check as failed and never caches it", async () => {
+    const argv = [
+      "bash",
+      "-c",
+      `${countingArgv("process.exit(1)")
+        .map((w) => `'${w}'`)
+        .join(" ")} | tail -1`,
+    ];
+    const first = await run(argv);
+    const second = await run(argv);
+    assert.equal(first.status, "failed");
+    assert.equal(first.exitCode, 1);
+    assert.equal(second.reused, false);
+    assert.equal(count(), 2);
+  });
+
   it("single-flights identical concurrent calls across pipeline instances", async () => {
     const argv = countingArgv("setTimeout(() => process.exit(0), 250)");
     const [a, b] = await Promise.all([
@@ -350,6 +366,48 @@ describe("pi-check CLI", () => {
     assert.equal(parsed.v, 1);
     assert.equal(parsed.outcome, "fail");
     assert.equal(parsed.exitCode, 3);
+  });
+
+  it("records --priority on the run so gates and agent reruns differ", async () => {
+    const runWith = (priority: string) =>
+      waitFor(
+        spawn(
+          "node",
+          [
+            cliPath(),
+            "run",
+            "--caller",
+            "test",
+            "--label",
+            `priority ${priority}`,
+            "--priority",
+            priority,
+            "--force",
+            "--cwd",
+            repo,
+            "--",
+            process.execPath,
+            "-e",
+            "0",
+          ],
+          { env: process.env, stdio: ["ignore", "pipe", "pipe"] },
+        ),
+      );
+    assert.equal((await runWith("gate")).code, 0);
+    assert.equal((await runWith("adhoc")).code, 0);
+    const bad = await runWith("urgent");
+    assert.notEqual(bad.code, 0);
+    assert.match(bad.stderr, /--priority must be one of gate, rerun, adhoc/);
+    const db = new DatabaseSync(join(root, "state", "ledger.sqlite"));
+    try {
+      const rows = db
+        .prepare("select label, priority from runs order by started_at")
+        .all()
+        .map((row) => `${String(row.label)}=${String(row.priority)}`);
+      assert.deepEqual(rows, ["priority gate=gate", "priority adhoc=adhoc"]);
+    } finally {
+      db.close();
+    }
   });
 
   it("single-flights the same key across two CLI processes", async () => {

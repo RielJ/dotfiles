@@ -51,6 +51,14 @@ export type LockRunSummary = {
   rerunOf?: string;
 };
 
+/**
+ * Who asked for a run. `gate`: an acceptance gate. `rerun`: a contention or user-requested rerun.
+ * `adhoc`: an agent's own debug or exploratory run. Recorded per run in the ledger; not yet used
+ * for scheduling.
+ */
+export const CHECK_PRIORITIES = ["gate", "rerun", "adhoc"] as const;
+export type CheckPriority = (typeof CHECK_PRIORITIES)[number];
+
 export type LockRunArgs = {
   argv: readonly string[];
   cwd: string;
@@ -62,7 +70,7 @@ export type LockRunArgs = {
   caller: string;
   callerRef?: string;
   timeoutSeconds?: number;
-  priority?: "gate" | "rerun" | "adhoc";
+  priority?: CheckPriority;
   exclusive?: boolean;
   rerunOf?: string;
   key?: string;

@@ -14,7 +14,11 @@ import { parseDocument } from "yaml";
 import { classifyChain } from "../classify.ts";
 import { runCheck, type CheckResult } from "../ledger/pipeline.ts";
 import { LedgerStore } from "../ledger/store.ts";
-import { lockStatus } from "../lock-run.ts";
+import {
+  CHECK_PRIORITIES,
+  type CheckPriority,
+  lockStatus,
+} from "../lock-run.ts";
 import { resolveCommand } from "../resolve.ts";
 import { globalRulesPath, loadRules, repoRulesPath } from "../rules.ts";
 
@@ -108,6 +112,10 @@ function logTail(path: string, lines = 30): string {
   }
 }
 
+function isCheckPriority(value: string): value is CheckPriority {
+  return CHECK_PRIORITIES.some((priority) => priority === value);
+}
+
 async function run(parsed: Parsed): Promise<number> {
   if (!parsed.argv.length) throw new Error("run needs -- <argv...>");
   const cwd = option(parsed, "cwd", process.cwd()) ?? process.cwd();
@@ -118,6 +126,10 @@ async function run(parsed: Parsed): Promise<number> {
     (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0)
   ) {
     throw new Error("--timeout must be a positive number of seconds");
+  }
+  const priority = option(parsed, "priority");
+  if (priority !== undefined && !isCheckPriority(priority)) {
+    throw new Error(`--priority must be one of ${CHECK_PRIORITIES.join(", ")}`);
   }
   const result = await runCheck({
     argv: parsed.argv,
@@ -131,6 +143,7 @@ async function run(parsed: Parsed): Promise<number> {
     timeoutMs:
       timeoutSeconds === undefined ? undefined : timeoutSeconds * 1_000,
     noRerun: parsed.options.get("no-rerun") === true,
+    priority,
   });
   if (result.reused) {
     process.stdout.write(`${result.detail}\n`);
@@ -310,7 +323,7 @@ function resolve(parsed: Parsed): number {
 
 function usage(): number {
   process.stdout.write(
-    `pi-check commands:\n  run --caller NAME --label TEXT --cwd DIR [--timeout SEC] [--no-rerun] [--force] -- <argv...>\n  status [--json]\n  config get --repo DIR [--json]
+    `pi-check commands:\n  run --caller NAME --label TEXT --cwd DIR [--timeout SEC] [--priority gate|rerun|adhoc] [--no-rerun] [--force] -- <argv...>\n  status [--json]\n  config get --repo DIR [--json]
   config set --repo DIR --values JSON
   report [--since 7d] [--json]
   resolve --cwd DIR -- <argv...>\n`,

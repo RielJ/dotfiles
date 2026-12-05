@@ -118,6 +118,25 @@ describe("coordinator", () => {
     assert.ok(ra.groups.includes("browser"));
   });
 
+  it("a test piped into a filter keeps its failing exit code", async () => {
+    const { c } = make();
+    const fail = c.submit({
+      requester: "b1",
+      replyTo: "x",
+      cwd: dir("w1"),
+      test: "echo 1 failed; exit 1 | tail -1",
+    });
+    const pass = c.submit({
+      requester: "b2",
+      replyTo: "x",
+      cwd: dir("w2"),
+      test: "seq 1 200000 | head -1",
+    });
+    await drain(c);
+    assert.equal(result(fail.requestId).status, "failed");
+    assert.equal(result(pass.requestId).status, "passed");
+  });
+
   it("A2: safe requests in different worktrees overlap", async () => {
     const { c } = make();
     const a = c.submit({

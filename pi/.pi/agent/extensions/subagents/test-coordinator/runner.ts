@@ -24,6 +24,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { preservePipeExit } from "./pipe-exit.ts";
+
 const exec = promisify(execFile);
 
 export type RunStatus =
@@ -356,7 +358,12 @@ export function startRun(spec: RunSpec): RunHandle {
     }
     if (abortRequested) return finish("aborted", null);
 
-    const child = spawnGroup(spec.command, spec.cwd, logPath, env);
+    const child = spawnGroup(
+      preservePipeExit(spec.command),
+      spec.cwd,
+      logPath,
+      env,
+    );
     if (child.pid) spec.onGroup?.(child.pid);
     const exited = exitOf(child);
     let reason: "timeout" | "abort" | null = null;

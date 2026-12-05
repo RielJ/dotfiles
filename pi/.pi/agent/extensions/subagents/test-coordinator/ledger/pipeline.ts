@@ -14,8 +14,13 @@ import { Writable } from "node:stream";
 import { promisify } from "node:util";
 
 import { classifyChain, patternMatches } from "../classify.ts";
-import { lockRun, type LockRunSummary } from "../lock-run.ts";
+import {
+  type CheckPriority,
+  lockRun,
+  type LockRunSummary,
+} from "../lock-run.ts";
 import { isStale, processStartTime, withMutex } from "../locks.ts";
+import { preserveArgvPipeExit } from "../pipe-exit.ts";
 import { resolveCommand } from "../resolve.ts";
 import { loadRules, resultsRoot, stateRoot, type TestRules } from "../rules.ts";
 import { writeJsonAtomic } from "../store.ts";
@@ -67,6 +72,7 @@ export type RunCheckArgs = {
   force?: boolean;
   timeoutMs?: number;
   noRerun?: boolean;
+  priority?: CheckPriority;
   stdout?: NodeJS.WritableStream;
   stderr?: NodeJS.WritableStream;
 };
@@ -301,6 +307,7 @@ function recordRun(args: {
     logPath: args.logPath,
     orphansKilled: args.summary.orphansKilled,
     rerunOf: args.summary.rerunOf,
+    priority: args.summary.rerunOf ? "rerun" : args.input.priority,
   });
 }
 
@@ -331,6 +338,7 @@ function recordReuse(args: {
     freeGbAtStart: freemem() / 1024 ** 3,
     logPath: args.from.logPath,
     orphansKilled: 0,
+    priority: args.input.priority,
   });
 }
 
@@ -420,7 +428,7 @@ async function executeAttempt(args: {
   stdout: NodeJS.WritableStream;
   stderr: NodeJS.WritableStream;
   exclusive?: boolean;
-  priority?: "gate" | "rerun" | "adhoc";
+  priority?: CheckPriority;
   rerunOf?: string;
   label?: string;
 }): Promise<LockRunSummary> {
@@ -429,13 +437,13 @@ async function executeAttempt(args: {
   const logErr = new TeeWritable(args.stderr, log);
   try {
     return await lockRun({
-      argv: args.input.argv,
+      argv: preserveArgvPipeExit(args.input.argv),
       cwd: args.input.cwd,
       env: args.env,
       groups: args.groups,
       exclusiveGroups: ["browser"],
       exclusive: args.exclusive,
-      priority: args.priority,
+      priority: args.priority ?? args.input.priority,
       rerunOf: args.rerunOf,
       timeoutSeconds:
         args.input.timeoutMs === undefined
@@ -510,7 +518,8 @@ export async function runCheck(input: RunCheckArgs): Promise<CheckResult> {
       ? {
           repo,
           tree,
-          argv: input.argv,
+          // Executed argv: passes recorded before the pipe fix stop matching.
+          argv: preserveArgvPipeExit(input.argv),
           subdir: context?.subdir ?? "",
           setup: input.setup ?? "",
           env: fingerprint.hash,
