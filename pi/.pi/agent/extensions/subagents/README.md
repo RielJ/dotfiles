@@ -90,7 +90,7 @@ subagent({
 })
 ```
 
-The child pi process still runs on the host, because it holds the API key and talks to the model. It never gets a host tool. Its only tools are `sandbox_bash`, `sandbox_read`, and `sandbox_ls`, which run through `docker exec` in a container as user 10001. The launch also turns off built-in tools, MCP, AGENTS.md files, skills, prompt templates, and `ask_question`, and runs the child in an empty directory. The tools have their own names, so if their extension fails to load the child has no tools at all; it does not fall back to host `bash` or `read`.
+The child pi process still runs on the host, because it holds the API key and talks to the model. Its tools are `sandbox_bash`, `sandbox_read`, and `sandbox_ls`, which run through `docker exec` in a container as user 10001, plus `write_report`, described below. The launch also turns off built-in tools, MCP, AGENTS.md files, skills, prompt templates, and `ask_question`, and runs the child in an empty directory. The tools have their own names, so if their extension fails to load the child has no tools at all; it does not fall back to host `bash` or `read`.
 
 `source` is copied into `/work` before the child starts:
 
@@ -114,6 +114,8 @@ The container (`container-isolation.ts`, image built from `container/Dockerfile`
 | `web` | HTTP and HTTPS on ports 80 and 443 to public addresses, through a proxy container on a per-sandbox internal network. The proxy resolves each name and refuses private, loopback, link-local, CGNAT, and cloud-metadata addresses, so the child cannot reach your Mac, your LAN, or Docker's VM. DNS from the sandbox itself fails. The child gets `web-fetch`, `web-search` (DuckDuckGo), and `web-shot` (Chromium screenshots that `sandbox_read` returns as images). |
 
 Web mode trades containment for reach: a child hijacked by the content it reads could send what it read to a public host. Use it only when the task needs the internet.
+
+`write_report` is the only tool that writes to the host. It saves the child's report as Markdown to one file that the parent chooses at spawn time: `<orchestrator cwd>/.pi/audits/<name>-<UTC timestamp>.md`. The global git ignore covers `.pi/`, so reports are not committed by accident. The parent passes the path in `PI_SANDBOX_REPORT`; the child sends only the text. It cannot choose the path, read the file back, or see where it is. Each call replaces the whole file through a temp file and a rename. The tool sanitizes the text like other sandbox output, caps it at 1 MB, writes it with mode `0600`, and refuses a path outside `.pi/audits/` or a symlink at the target. Every result the orchestrator receives ends with `Report file: <path>`, or with a note that no report was written. A resumed subagent updates the same file.
 
 Output from the sandbox is untrusted. The tools replace terminal control characters, bidi overrides, and zero-width characters with `<U+XXXX>` markers before the model or your terminal sees them. That stops terminal escape tricks and makes Trojan Source visible as a finding.
 

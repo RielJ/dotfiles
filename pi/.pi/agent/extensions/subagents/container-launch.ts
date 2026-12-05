@@ -3,6 +3,7 @@
  * they can be unit tested: the child's tool allowlist, the extra pi flags, the
  * environment, the briefing added to the task, and spawn-time validation.
  */
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,13 +24,15 @@ export const CONTAINER_TOOLS_EXTENSION = join(
 );
 
 /**
- * The only tools a container child gets. No host tools at all: not bash, read,
- * edit, write, ask_question, MCP, or spawning.
+ * The only tools a container child gets. No host tools: not bash, read, edit,
+ * write, ask_question, MCP, or spawning. write_report is the one host write,
+ * and it can reach only the report file the parent chose (see reportFileFor).
  */
 export const CONTAINER_TOOLS = [
   "sandbox_bash",
   "sandbox_read",
   "sandbox_ls",
+  "write_report",
 ] as const;
 
 export function containerToolAllowlist(): string {
@@ -54,14 +57,54 @@ export const CONTAINER_CHILD_FLAGS = [
 /** Environment for the child pi process (the tools read it; the container never sees it). */
 export function containerChildEnv(
   sandbox: Pick<Sandbox, "container">,
+  reportFile?: string | null,
 ): Record<string, string> {
-  return { PI_SANDBOX_CONTAINER: sandbox.container };
+  return {
+    PI_SANDBOX_CONTAINER: sandbox.container,
+    ...(reportFile ? { PI_SANDBOX_REPORT: reportFile } : {}),
+  };
+}
+
+/**
+ * Host file a container child's write_report fills: <cwd>/.pi/audits/<name>-<time>.md.
+ * `.pi/` is ignored by the global git ignore, so reports never get committed
+ * by accident. The timestamp keeps a later audit with the same name from
+ * replacing an earlier one; resume reuses the path saved in the loadout.
+ */
+export function reportFileFor(opts: {
+  cwd: string;
+  name: string;
+  now?: Date;
+}): string {
+  const slug =
+    opts.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60)
+      .replace(/-+$/, "") || "audit";
+  const stamp = (opts.now ?? new Date())
+    .toISOString()
+    .slice(0, 19)
+    .replace(/[-:]/g, "")
+    .replace("T", "-");
+  return join(opts.cwd, ".pi", "audits", `${slug}-${stamp}.md`);
 }
 
 /** What the loadout keeps so resume can build an equivalent sandbox. */
 export interface ContainerLoadout {
   network: SandboxNetwork;
   source: SandboxSource | null;
+  /** Host file write_report fills; absent in loadouts saved before it existed. */
+  reportFile?: string;
+}
+
+/** Line for the orchestrator saying where the report is, or that none was saved. */
+export function reportNote(reportFile: string | undefined): string | null {
+  if (!reportFile) return null;
+  return existsSync(reportFile)
+    ? `Report file: ${reportFile}`
+    : "No report file was written (write_report was not called).";
 }
 
 export type ContainerSpawnCheck = { ok: true } | { ok: false; error: string };
@@ -137,7 +180,8 @@ export function sandboxBriefing(
       : "Network: none. Nothing can be downloaded or sent.";
   return [
     "## Sandbox",
-    "You are auditing untrusted content inside a disposable Docker container. Your only tools are sandbox_bash, sandbox_read, and sandbox_ls, and they run inside that container as an unprivileged user.",
+    "You are auditing untrusted content inside a disposable Docker container. sandbox_bash, sandbox_read, and sandbox_ls run inside that container as an unprivileged user.",
+    "write_report is your only way to save anything outside the sandbox: call it with your complete report in Markdown before you finish. Each call replaces the whole file.",
     source,
     network,
     opts.recreated

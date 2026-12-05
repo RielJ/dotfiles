@@ -111,37 +111,36 @@ describe("crash detection", () => {
     const name = `pi-crash-test-${label}-${process.pid}`;
     const session = join(dir, "child.jsonl");
     const surface = createWindow(name, dir);
+    const scriptPath = join(dir, "launch.sh");
     sendLongCommand(
       surface,
       wrapSubagentCommand(command, exitStatusFile(session)),
-      {
-        scriptPath: join(dir, "launch.sh"),
-      },
+      { scriptPath },
     );
-    return { name, surface, session };
+    return { name, surface, session, scriptPath };
   };
-  const killJob = async (name: string, signal: "TERM" | "KILL") => {
-    // Wait until the shell runs the launch script, then signal its process group.
-    for (let i = 0; i < 50; i++) {
-      const panePid = execFileSync(
-        "tmux",
-        ["list-panes", "-t", windowTarget(name), "-F", "#{pane_pid}"],
-        { encoding: "utf8" },
-      ).trim();
-      try {
-        const child = execFileSync("pgrep", ["-P", panePid], {
-          encoding: "utf8",
-        })
-          .trim()
-          .split("\n")[0];
-        await new Promise((r) => setTimeout(r, 300));
-        execFileSync("kill", [`-${signal}`, `-${child}`]);
-        return;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
+  const pgrep = (args: string[]): string | undefined => {
+    try {
+      return execFileSync("pgrep", args, { encoding: "utf8" })
+        .trim()
+        .split("\n")[0];
+    } catch {
+      return undefined; // pgrep exits 1 when nothing matches
     }
-    throw new Error("launch script never started");
+  };
+  const killJob = async (scriptPath: string, signal: "TERM" | "KILL") => {
+    // Find the launch script by path (not "first child of the pane shell": prompt hooks spawn
+    // short-lived children too), and signal its process group only once its `sleep` runs, so
+    // everything before it (the stderr line) has already happened.
+    for (let i = 0; i < 150; i++) {
+      const script = pgrep(["-f", `bash ${scriptPath}`]);
+      if (script && pgrep(["-g", script, "-x", "sleep"])) {
+        execFileSync("kill", [`-${signal}`, `-${script}`]);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error("launch script never reached its sleep");
   };
   const watch = (surface: string, session: string) =>
     pollForExit(surface, AbortSignal.timeout(10_000), {
@@ -153,12 +152,12 @@ describe("crash detection", () => {
     "reports SIGTERM as a crash with the last error line",
     { skip: !tmuxAvailable() },
     async () => {
-      const { name, surface, session } = launch(
+      const { name, surface, session, scriptPath } = launch(
         "term",
         "echo 'Error: extension ctx is stale after session replacement or reload' >&2; sleep 30",
       );
       try {
-        await killJob(name, "TERM");
+        await killJob(scriptPath, "TERM");
         const result = await watch(surface, session);
         assert.equal(result.reason, "crashed");
         assert.equal(result.exitCode, 143);
@@ -174,9 +173,9 @@ describe("crash detection", () => {
     "reports SIGKILL as a crash even though no exit status is written",
     { skip: !tmuxAvailable() },
     async () => {
-      const { name, surface, session } = launch("kill", "sleep 30");
+      const { name, surface, session, scriptPath } = launch("kill", "sleep 30");
       try {
-        await killJob(name, "KILL");
+        await killJob(scriptPath, "KILL");
         const result = await watch(surface, session);
         assert.equal(result.reason, "crashed");
         assert.equal(existsSync(exitStatusFile(session)), false);
@@ -447,6 +446,7 @@ describe("child sandbox", () => {
     assert.deepEqual(allowlist.split(",").sort(), [
       "ask_question",
       "ffgrep",
+      "progress_update",
       "read",
       "request_test",
     ]);
@@ -580,8 +580,16 @@ describe("child sandbox", () => {
       "anthropic-tool-schema-compat",
       "index.ts",
     );
+    const progress = join(agentDir, "extensions", "progress", "index.ts");
     const bashBg = join(npm, "pi-bash-bg", "dist", "index.js");
-    for (const file of [vcc, milk, imageGuard, schemaCompat, bashBg]) {
+    for (const file of [
+      vcc,
+      milk,
+      imageGuard,
+      schemaCompat,
+      progress,
+      bashBg,
+    ]) {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, "export default () => {};\n");
     }
@@ -605,7 +613,9 @@ describe("child sandbox", () => {
       );
       return parts.filter((_, index) => parts[index - 1] === "-e");
     };
-    const base = [vcc, milk, imageGuard, schemaCompat].map(shellEscape);
+    const base = [vcc, milk, imageGuard, schemaCompat, progress].map(
+      shellEscape,
+    );
     const previous = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = agentDir;
     try {

@@ -2,7 +2,7 @@
 name: audit
 description: Inspect untrusted code, packages, or websites for malicious behavior inside a disposable Docker sandbox. Spawn only with isolation "container".
 model: anthropic/claude-opus-5-5
-tools: sandbox_bash, sandbox_read, sandbox_ls
+tools: sandbox_bash, sandbox_read, sandbox_ls, write_report
 system-prompt: append
 auto-exit: true
 ---
@@ -34,7 +34,9 @@ Fetch the page with web-fetch and take a web-shot screenshot, then read it with 
 
 ## Report
 
-Your final message is the report. Use exactly these sections:
+Save the full report with `write_report` before you finish. It is your only way to write outside the sandbox, and each call replaces the whole file, so always send the complete report. If a follow-up changes your findings, call it again with the updated report. Then end with a final message that gives the verdict line and the three most serious findings; the orchestrator reads the full report from the file.
+
+Use exactly these sections:
 
 ## Verdict
 One of: MALICIOUS, SUSPICIOUS, NO EVIDENCE FOUND. Say how confident you are and why. "No evidence found" is not "safe": say what you did not check.

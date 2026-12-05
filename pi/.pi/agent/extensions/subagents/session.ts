@@ -133,6 +133,8 @@ export interface SubagentLoadout {
       | { kind: "git"; url: string }
       | { kind: "path"; path: string }
       | null;
+    /** Host file the child's write_report fills (container-launch reportFileFor). */
+    reportFile?: string;
   } | null;
   /** Worktree metadata when isolation is worktree. */
   worktree?: {

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
@@ -9,14 +11,17 @@ import {
   containerChildEnv,
   containerToolAllowlist,
   profileNeedsContainer,
+  reportFileFor,
+  reportNote,
   sandboxBriefing,
 } from "../container-launch.ts";
+import { isAllowedReportPath } from "../child-extensions/container-tools.ts";
 
 describe("container launch helpers", () => {
   it("allows only the sandbox tools", () => {
     assert.equal(
       containerToolAllowlist(),
-      "sandbox_bash,sandbox_read,sandbox_ls",
+      "sandbox_bash,sandbox_read,sandbox_ls,write_report",
     );
     for (const hostTool of [
       "bash",
@@ -57,6 +62,42 @@ describe("container launch helpers", () => {
     assert.deepEqual(containerChildEnv({ container: "pi-sbx-x-1" }), {
       PI_SANDBOX_CONTAINER: "pi-sbx-x-1",
     });
+    assert.deepEqual(
+      containerChildEnv({ container: "pi-sbx-x-1" }, "/r/.pi/audits/a.md"),
+      {
+        PI_SANDBOX_CONTAINER: "pi-sbx-x-1",
+        PI_SANDBOX_REPORT: "/r/.pi/audits/a.md",
+      },
+    );
+  });
+
+  it("builds a report path the write_report tool accepts", () => {
+    const file = reportFileFor({
+      cwd: "/Users/me/proj",
+      name: "Audit: NVIDIA/SkillSpector!",
+      now: new Date("2026-11-18T09:08:07.123Z"),
+    });
+    assert.equal(
+      file,
+      "/Users/me/proj/.pi/audits/audit-nvidia-skillspector-20261118-090807.md",
+    );
+    assert.equal(isAllowedReportPath(file), true);
+    const fallback = reportFileFor({ cwd: "/p", name: "!!!" });
+    assert.match(fallback, /\/p\/\.pi\/audits\/audit-\d{8}-\d{6}\.md$/);
+    assert.equal(isAllowedReportPath(fallback), true);
+  });
+
+  it("tells the orchestrator where the report is, or that there is none", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-note-"));
+    try {
+      const file = join(dir, "r.md");
+      assert.equal(reportNote(undefined), null);
+      assert.match(reportNote(file) ?? "", /No report file was written/);
+      writeFileSync(file, "x");
+      assert.equal(reportNote(file), `Report file: ${file}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("rejects options that would break isolation", () => {

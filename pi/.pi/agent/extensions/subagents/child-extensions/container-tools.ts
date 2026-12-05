@@ -10,6 +10,11 @@
  * bash/read/ls: if this extension fails to load, the child has no tools at
  * all instead of falling back to host built-ins.
  *
+ * write_report is the one exception to "nothing touches the host": it writes
+ * the child's report to a single host file the parent chose and passed in
+ * PI_SANDBOX_REPORT. The child supplies only the text. It cannot pick the
+ * path, read anything back, or learn where the file is.
+ *
  * Output from the container is untrusted. Terminal control characters,
  * bidirectional overrides, and zero-width characters are replaced with
  * visible <U+XXXX> markers before the model or the TUI sees them, which also
@@ -17,7 +22,8 @@
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { extname } from "node:path";
+import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, isAbsolute, sep } from "node:path";
 
 import type {
   ExtensionAPI,
@@ -31,12 +37,67 @@ import {
   type LsOperations,
   type ReadOperations,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "@sinclair/typebox";
 
 const SANDBOX_USER = "10001:10001";
 const WORKDIR = "/work";
 const MAX_READ_BYTES = 50 * 1024 * 1024;
 const DEFAULT_TIMEOUT_SECONDS = 900;
 const CONTAINER_NAME = /^pi-sbx-[a-z0-9-]+$/;
+export const MAX_REPORT_BYTES = 1024 * 1024;
+const REPORT_DIR_SUFFIX = `${sep}.pi${sep}audits`;
+const REPORT_FILE_NAME = /^[a-z0-9][a-z0-9-]*\.md$/;
+
+/**
+ * The parent always builds the report path as <cwd>/.pi/audits/<slug>.md.
+ * Refuse anything else, so a bad or tampered env var cannot aim the one host
+ * write at another file.
+ */
+export function isAllowedReportPath(file: string): boolean {
+  return (
+    isAbsolute(file) &&
+    !file.split(sep).includes("..") &&
+    dirname(file).endsWith(REPORT_DIR_SUFFIX) &&
+    REPORT_FILE_NAME.test(basename(file))
+  );
+}
+
+/**
+ * Replace the report file with `content`, sanitized. Writes a temp file and
+ * renames it, so a reader never sees half a report, and never writes through
+ * a symlink or over a directory at the target.
+ */
+export function writeReportFile(
+  file: string,
+  content: string,
+  maxBytes = MAX_REPORT_BYTES,
+): { bytes: number } {
+  if (!isAllowedReportPath(file)) {
+    throw new Error("No valid report file is configured for this sandbox.");
+  }
+  const text = sanitizeUntrusted(content);
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes === 0) throw new Error("Report is empty.");
+  if (bytes > maxBytes) {
+    throw new Error(
+      `Report is ${bytes} bytes; the limit is ${maxBytes}. Shorten it.`,
+    );
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  const existing = lstatSync(file, { throwIfNoEntry: false });
+  if (existing && !existing.isFile()) {
+    throw new Error("The report path exists and is not a regular file.");
+  }
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+    renameSync(tmp, file);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+  return { bytes };
+}
 
 /**
  * C0 controls except tab and newline, DEL, C1 controls, zero-width and bidi
@@ -313,9 +374,35 @@ export function sandboxTool<D extends AnyToolDefinition>(
   };
 }
 
+/** The write_report tool, bound to the host file the parent chose. */
+export function createReportTool(reportFile: string) {
+  return {
+    name: "write_report",
+    label: "Write Report",
+    description:
+      "Save your final report as Markdown to the file the orchestrator chose for it. " +
+      "Each call replaces the whole file, so send the complete report every time. " +
+      "This is the only tool that writes outside the sandbox. It takes only the text: " +
+      `you cannot choose the path or read the file back. Limit: ${MAX_REPORT_BYTES} bytes.`,
+    parameters: Type.Object({
+      content: Type.String({
+        description: "The complete report in Markdown.",
+      }),
+    }),
+    async execute(_id: string, params: { content: string }) {
+      const { bytes } = writeReportFile(reportFile, params.content);
+      return {
+        content: [{ type: "text" as const, text: `Saved report (${bytes} bytes).` }],
+        details: { bytes },
+      };
+    },
+  };
+}
+
 export default function (pi: ExtensionAPI) {
   const container = process.env.PI_SANDBOX_CONTAINER ?? "";
   const containerValid = CONTAINER_NAME.test(container);
+  pi.registerTool(createReportTool(process.env.PI_SANDBOX_REPORT ?? ""));
 
   pi.registerTool(
     sandboxTool(

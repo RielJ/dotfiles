@@ -52,6 +52,8 @@ import {
   containerChildEnv,
   profileNeedsContainer,
   containerToolAllowlist,
+  reportFileFor,
+  reportNote,
   sandboxBriefing,
 } from "./container-launch.ts";
 import {
@@ -923,6 +925,8 @@ interface RunningSubagent {
   sandbox?: Sandbox;
   /** Set once removal of the sandbox was started. */
   sandboxReleased?: boolean;
+  /** Host file the container child's write_report fills. */
+  reportFile?: string;
   /** Parent artifact dir; needed to resume the session after a crash. */
   artifactDir?: string;
   /** Automatic resumes already spent on crashes (see MAX_CRASH_RESUMES). */
@@ -1226,7 +1230,13 @@ function updateWidget() {
  * first positional message so that /skill: args land in messages[1..] and arrive
  * as standalone prompts in the child session.
  */
-const SUBAGENT_CONTROL_TOOLS = ["ask_question", "request_test"] as const;
+const SUBAGENT_CONTROL_TOOLS = [
+  "ask_question",
+  "request_test",
+  // Backed by the progress base extension; lets long children keep working
+  // notes that survive their own compactions.
+  "progress_update",
+] as const;
 
 /** Model used when neither the caller nor the profile picks one. */
 export const DEFAULT_SUBAGENT_MODEL = "anthropic/claude-sonnet-5-5";
@@ -1300,6 +1310,9 @@ function getChildBaseExtensionPaths(toolAllowlist: string): string[] {
     // ~/.pi/agent is a symlink into dotfiles, and pi dedupes context files by
     // raw path, so a child working in dotfiles would load AGENTS.md twice.
     join(agentDir, "extensions", "context-dedupe", "index.ts"),
+    // `progress_update` plus restoring the note after compaction. Long builders
+    // compact several times and lose their place without it.
+    join(agentDir, "extensions", "progress", "index.ts"),
   ];
   // Re-registers `bash` so `cmd &` returns instead of hanging on the pipe.
   if (toolAllowlist.split(",").includes("bash")) {
@@ -1886,6 +1899,9 @@ async function launchSubagent(
     localAgentDir = undefined;
     effectiveAgentDir = getAgentConfigDir();
   }
+  const reportFile = sandbox
+    ? reportFileFor({ cwd: ctx.cwd, name: params.name })
+    : undefined;
 
   const targetCwdForSession = effectiveCwd ?? ctx.cwd;
   const sessionDir = getDefaultSessionDirFor(
@@ -2103,7 +2119,7 @@ async function launchSubagent(
     isolation: params.isolation ?? "shared",
     worktree,
     container: sandbox
-      ? { network: sandbox.network, source: sandbox.source }
+      ? { network: sandbox.network, source: sandbox.source, reportFile }
       : null,
     context: params.context ?? "",
     profile: params.agent ?? "general",
@@ -2122,7 +2138,9 @@ async function launchSubagent(
   // Build env prefix: subagent identity + config dir propagation + spawn allowlist
   const envParts: string[] = [];
   if (sandbox) {
-    for (const [key, value] of Object.entries(containerChildEnv(sandbox))) {
+    for (const [key, value] of Object.entries(
+      containerChildEnv(sandbox, reportFile),
+    )) {
       envParts.push(`${key}=${shellEscape(value)}`);
     }
   }
@@ -2249,7 +2267,7 @@ async function launchSubagent(
     turnsDelivered: 0,
     artifactDir,
     ...(worktree ? { worktree } : {}),
-    ...(sandbox ? { sandbox } : {}),
+    ...(sandbox ? { sandbox, reportFile } : {}),
     statusState: createStatusState({
       source: "pi",
       startTimeMs: startTime,
@@ -2392,7 +2410,9 @@ function deliverTurnResult(running: RunningSubagent): void {
         ...(errorMessage ? { errorMessage } : {}),
       },
       running.name,
-    ) + keepAliveFooter(running.name);
+    ) +
+    (running.reportFile ? `\n\n${reportNote(running.reportFile)}` : "") +
+    keepAliveFooter(running.name);
 
   latestPi?.sendMessage(
     {
@@ -2485,10 +2505,16 @@ function releaseRunningResources(running: RunningSubagent): string | null {
   return notes.length > 0 ? notes.join("\n") : null;
 }
 
-/** Append the release report (if any) to a message for the orchestrator. */
+/**
+ * Append the report location (container subagents) and the release report
+ * (if any) to a message for the orchestrator.
+ */
 function withReleaseNote(text: string, running: RunningSubagent): string {
-  const note = releaseRunningResources(running);
-  return note ? `${text}\n\n${note}` : text;
+  const notes = [
+    reportNote(running.reportFile),
+    releaseRunningResources(running),
+  ].filter(Boolean);
+  return notes.length > 0 ? `${text}\n\n${notes.join("\n")}` : text;
 }
 
 type FinalDelivery =
@@ -3430,6 +3456,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     // A container subagent's sandbox was removed when it closed. Build a
     // fresh one from the saved source and network before anything starts.
     let resumeSandbox: Sandbox | undefined;
+    let resumeReportFile: string | undefined;
     if (loadout.isolation === "container") {
       if (!loadout.container) {
         const err = `Cannot resume "${requestedName}": its snapshot has no sandbox settings. Spawn a fresh container subagent instead.`;
@@ -3455,6 +3482,11 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         };
       }
       if (loadout.cwd) mkdirSync(loadout.cwd, { recursive: true });
+      // Follow-ups update the same report. Loadouts saved before write_report
+      // existed get a fresh path.
+      resumeReportFile =
+        loadout.container.reportFile ??
+        reportFileFor({ cwd: ctx.cwd, name: requestedName });
     }
 
     // Until `running` owns the new sandbox, a throw here would leak it.
@@ -3521,7 +3553,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       const resumeEnvParts: string[] = [];
       if (resumeSandbox) {
         for (const [key, value] of Object.entries(
-          containerChildEnv(resumeSandbox),
+          containerChildEnv(resumeSandbox, resumeReportFile),
         )) {
           resumeEnvParts.push(`${key}=${shellEscape(value)}`);
         }
@@ -3616,7 +3648,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         artifactDir: parentArtifactDir,
         crashResumes,
         ...(resumeWorktree ? { worktree: resumeWorktree } : {}),
-        ...(resumeSandbox ? { sandbox: resumeSandbox } : {}),
+        ...(resumeSandbox
+      ? { sandbox: resumeSandbox, reportFile: resumeReportFile }
+      : {}),
         statusState: createStatusState({
           source: "pi",
           startTimeMs: startTime,
