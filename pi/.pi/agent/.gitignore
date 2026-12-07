@@ -54,6 +54,7 @@ tmp/
 # Symlinks to out-of-repo project checkouts
 extensions/adw
 extensions/git-worktrees
+extensions/pi-tmux-scrollback
 extensions/*.off
 
 # OS
@@ -73,3 +74,7 @@ install/
 
 # Python bytecode from skill scripts
 __pycache__/
+
+# pi crash reports and TUI debug log (runtime)
+crashes.json
+pi-tui-debug.log

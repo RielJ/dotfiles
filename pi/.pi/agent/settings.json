@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.7.0",
+  "lastChangelogVersion": "1.8.0",
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "high",
@@ -20,7 +20,7 @@
     }
   },
   "theme": "dark-classic",
-  "tuiMode": "regular",
+  "tuiMode": "fullscreen",
   "usage": {
     "plan": "max20x"
   },
@@ -49,7 +49,7 @@
     "-extensions/adw/src/index.ts"
   ],
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.12.1",
+    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.13.0",
     "{\"source\":\"npm:@tomooshi/condensed-milk-pi\",\"scope\":\"user\"}": "1.14.0",
     "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
     "{\"source\":\"npm:@tintinweb/pi-tasks\",\"scope\":\"user\"}": "0.9.1",
