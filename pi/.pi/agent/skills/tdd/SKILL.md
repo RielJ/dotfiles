@@ -25,7 +25,7 @@ Don't force a test when it would be impractical. If the test would need broad ha
 
 Use the closest executable regression check instead: a targeted script, a manual reproduction command, browser automation, a snapshot comparison, a log assertion, or a focused integration check.
 
-Prefer no new test over a bad test. A bad test mostly tests mocks, encodes implementation details, depends on timing or unrelated global state, needs expensive infrastructure for a small fix, or would be deleted right after it proves the fix. `principles` (`references/test-behavior-not-implementation.md`) lists the shapes that can't fail for a defect.
+Prefer no new test over a bad test. A bad test mostly tests mocks, encodes implementation details, depends on timing or unrelated global state, needs expensive infrastructure for a small fix, or would be deleted right after it proves the fix. `principles` (`references/test-behavior-not-implementation.md`) lists the shapes that can't fail for a defect. Before adding the test, answer the four questions in `~/.pi/agent/skills/test-audit/references/value-bar.md` and put the test at the cheapest level that catches the break.
 
 ## Guardrails
 

@@ -117,6 +117,7 @@ Cross-cutting helpers you can use at any step:
    - React or Next.js rendering and bundles: `/skill:vercel-react-best-practices`.
    - Cloudflare Worker CPU or memory: `/skill:workers-profiling`.
    - Prompts, models, or skills (agent cost or quality): `/skill:agent-evaluation`.
+   - A slow or CPU-heavy test suite: `/skill:test-suite-speed`.
 3. **Explain the number.** `/skill:principles` ("explain the number"). A speedup without a cause is a guess. Say why it got faster.
 4. **Long or unattended runs:** `/skill:show-me-your-work` keeps a log of every variant and why it was kept or dropped.
 5. **Check and ship.** `/skill:blast-radius`, then `/review-changes`, then `/commit`.
@@ -140,6 +141,9 @@ Cross-cutting helpers you can use at any step:
 | Non-trivial change | `/plan` |
 | Unknown cause | `/skill:systematic-debugging` |
 | Known cause, cheap test | `/skill:tdd` |
+| Too many tests, or tests of doubtful value | `/skill:test-audit` (report-only until you approve a batch) |
+| Tests that fail sometimes | `/skill:flaky-tests` |
+| Test suite slow or eating CPU | `/skill:test-suite-speed` |
 | "Is this safe to merge?" | `/skill:blast-radius`, then `/review-changes` |
 | "Did we finish the plan?" | `/skill:validate-plan` |
 | "Make it faster" | `/skill:benchmark-optimization-loop` |
